@@ -17,7 +17,7 @@ of them on a laptop with no cluster and no router ([Try it](#try-it)).
 | Module | Watches | Version | Docs |
 |---|---|---|---|
 | [Kubernetes](modules/kubernetes) | Kubernetes and OpenShift projects: workloads, pods, hosts, who calls whom, and where latency starts | 0.12.0 | [README](modules/kubernetes/README.md) · [changelog](modules/kubernetes/CHANGELOG.md) |
-| [Network](modules/network) | A home or small-office network behind a pfSense router: every device, what it talks to, what the firewall turns away, Wi-Fi and VPN | 0.4.0 | [README](modules/network/README.md) · [changelog](modules/network/CHANGELOG.md) |
+| [Network](modules/network) | A home or small-office network behind a pfSense router: every device, what it talks to, what the firewall turns away, Wi-Fi and VPN | 0.5.0 | [README](modules/network/README.md) · [changelog](modules/network/CHANGELOG.md) |
 | [ESXi](modules/esxi) | A VMware ESXi host: virtual machines, the networks and datastores they hang off, capacity and right-sizing | 0.2.0 | [README](modules/esxi/README.md) · [changelog](modules/esxi/CHANGELOG.md) |
 
 Each module is a separate service with its own image, version and deployment. They share
@@ -101,10 +101,21 @@ block lists you choose, for the router's DNS blocking to pull.
 
 ![The ad blocker plugin's page](docs/screenshots/network-adblock.png)
 
+An optional **World map** plugin shows where on Earth the traffic comes from and goes to: what
+the firewall turned away, who is using your port forwards, where your devices are talking to,
+and the VPN. Addresses are placed with a database kept by the module; none is sent anywhere.
+
+![The world map plugin's page](docs/screenshots/network-worldmap.png)
+
 It reads ntopng and the firewall's syslog on a pfSense router, and optionally a UniFi
 controller. Addresses can be blocked from the page behind a separate action password;
 viewing needs none. See the [module README](modules/network/README.md) for router setup,
 the site file and configuration.
+
+Blocking needs a small script on the router, and a whole country can be blocked from the world
+map. Both have been tested on one router only, a Netgate 3100 on pfSense Plus 23.09.1: read
+[Blocking a whole country](modules/network/README.md#blocking-a-whole-country) first, and
+install the script at your own discretion.
 
 ## ESXi module
 
@@ -204,7 +215,7 @@ A module can also carry **plugins**: optional add-ons inside it, each off until 
 in Settings. A plugin declares its settings and may add findings, a page of its own and API
 routes under `/api/v1/plugins/<id>`. Plugins ship in this repository with the module they
 belong to and are listed by name in its code; a module never loads code from anywhere else. The
-Network module's ad blocker is the first.
+Network module has two: an ad blocker and a world map.
 
 Every module serves a manifest at `/api/v1/module` (what it is, what it
 needs, and the settings it takes) and a settings API the suite's Settings page reads and writes.

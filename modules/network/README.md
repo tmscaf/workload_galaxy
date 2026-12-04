@@ -65,14 +65,69 @@ DNS servers in `NETGALAXY_BLOCK_PROTECT` and `/root/netgalaxy/protect`, and more
 The app holds no router credentials, so the most a compromised app can do is add internet
 addresses to that one list.
 
+### Blocking a whole country
+
+On the world map (the [World map](#world-map) plugin), click a country and choose **Block all of
+...**. The panel says how much that covers before anything is blocked, and which of your devices
+are talking to that country right now.
+
+```
+you block a country (reason, 1 day / 7 days / 30 days / permanent)
+  -> the app keeps one entry, "country:CN"
+  -> for the router it becomes every IPv4 range registered in that country (about 8,000 for China),
+     from DB-IP's free country list, which the app fetches once a month and keeps in its data folder;
+     protected addresses are cut out of the ranges that hold them
+  -> the router's sync script asks for countries, checks each range again, and loads them into the
+     same table, after the addresses
+  -> the country is drawn struck out on the map with a red border that pulses (a small country gets
+     a ring round it as well), and shows "on the router since ..." once loaded
+```
+
+A country block stops traffic **in both directions for every device**: sites and services hosted
+there stop working, and so does anything one of your devices needs from there. It is IPv4 only,
+like the rest of the list. A country is where an address is registered, so a service that is run
+from one country on addresses registered in another is not caught, and the other way round.
+
+What keeps it in bounds:
+
+- The app refuses the country your own connection is in (the country of the site details'
+  `publicAddress`, else of the ISP gateway), more than 25 countries, and more than 120,000 ranges
+  in all. The United States alone is about 156,000.
+- The router's script loads a country's ranges only while `ALLOW_COUNTRIES` at its top is `true`.
+  Set it to `false` and that router never loads anything wider than a /24, whatever the app sends.
+- On the router each range is checked like any other line, may be no wider than a /8, and may
+  not touch your networks, the router's addresses and gateways, `/root/netgalaxy/protect`, or any
+  private or reserved range. At most 150,000.
+- A router still running the older script is handed the addresses alone, as before. The country
+  is kept and the page says the script has to be updated.
+- While the monthly list cannot be read, the router is told to keep the list it has; it is never
+  handed one with a country missing.
+- Before it loads a list with countries in it, the router's script checks that the firewall's
+  tables have room for it **twice over**, counting what every other table holds: pf keeps two
+  copies of each table while it reloads its rules, and a list that only just fits can stop the
+  next reload. Short of room, nothing is changed.
+- If the firewall cannot load the list, or there is not that room (*System > Advanced > Firewall &
+  NAT > Firewall Maximum Table Entries*), what was loaded before stays, and the page says so.
+
 The pfBlockerNG list `NetGalaxy` (Deny Both, local feed `/var/db/pfblockerng/netgalaxy.txt`) keeps
 the table across filter reloads and reboots. Its feed always contains `192.0.2.1`, a documentation
 address, because pfBlockerNG removes a list's rules while the list is empty.
 
-Router setup (once): copy `deploy/router/netgalaxy-sync.php` to `/root/netgalaxy/`, put the list's
+Router setup (once, and again when the script changes, as it did for country blocks in 0.5.0):
+copy `deploy/router/netgalaxy-sync.php` to `/root/netgalaxy/`, put the list's
 URL in `/root/netgalaxy/url` and the token in `/root/netgalaxy/token` (mode 600), add the pfBlockerNG
 list above, and add a cron entry `* * * * * root /usr/local/bin/php -q /root/netgalaxy/netgalaxy-sync.php`.
 App setup: Secret `network-galaxy-actions` with `admin-password` and `blocklist-token`.
+
+> **Tested on one router only.** The sync script has run on a single **Netgate 3100** (32-bit ARM,
+> 2 GB of memory) with **pfSense Plus 23.09.1** (PHP 8.2) and pfBlockerNG, and nowhere else: not on
+> other Netgate models, not on pfSense CE, not on other versions. It runs as root every minute and
+> changes what the firewall blocks. Read it before you install it, keep a copy of the script it
+> replaces, and install it at your own discretion and risk. Country blocks load thousands of
+> ranges into the firewall; on a router with little memory, or if you are in any doubt, set
+> `ALLOW_COUNTRIES` to `false` at the top of the script, and the router then never loads anything
+> wider than a /24. Nothing in this module is needed for the router to keep working: delete the
+> cron entry and the script, and it is as it was.
 
 ## Plugins
 
@@ -139,6 +194,64 @@ full, and when the router has stopped fetching it.
 reach a device that looks names up somewhere else over an encrypted connection. Changes reach the
 router when it next fetches, not at once. Which names each device asked for is not shown; the
 page counts connections to the block page, as the rest of the module does.
+
+### World map
+
+Shows where on Earth the other end of your network's traffic is: a map of the world with a line
+between home and each place, moving the way the traffic goes.
+
+![The world map plugin's page](../../docs/screenshots/network-worldmap.png)
+
+Five kinds of traffic, each a layer you can switch off:
+
+| Layer | What it is | Read from |
+|---|---|---|
+| Turned away by the firewall | Connection attempts from the internet that the firewall blocked | The router's firewall log |
+| Coming in through your port forwards | Who on the internet is connected to something you have opened | ntopng's connections |
+| Where your devices are talking to | The internet services your devices are using, by data rate | ntopng's connections |
+| Stopped on the way out | What the firewall refused to let a device send | The firewall log |
+| VPN connections and knocks | Where VPN connections come from, failed logins, and packets sent to the VPN port without your key | The VPN status report and log |
+
+The two firewall layers can look back 15 minutes, an hour or 24 hours; the others are what is
+happening now. Countries are shaded by how much they have on the layers that are showing. Click a
+place for its addresses, who each belongs to, the ports it knocked on or the device using it, and
+a Block button where blocking makes sense. Click a country for its totals, and to
+[block it as a whole](#blocking-a-whole-country). The wheel zooms, a
+drag moves the map, and *Full screen* fills the screen with it.
+
+The plugin collects nothing new: it places what the module already reads. The firewall's day of
+history is kept in memory, in five-minute steps, and starts again when the module restarts.
+
+**Where the places come from.** Each address is looked up in a database kept in the module's data
+folder. No address is sent anywhere to be looked up. The one thing fetched from the internet is
+the database itself: by default [DB-IP](https://db-ip.com)'s free "lite" databases, under their
+licence (CC BY 4.0), which the page credits. A new edition is fetched once a month, and a
+download that fails keeps the copy already in use. Nothing is bundled.
+
+**Turn it on.** Settings > Network > *Plugin: World map*:
+
+| Setting | Variable | Meaning |
+|---|---|---|
+| Turn on the world map | `NETGALAXY_WORLDMAP_ENABLED` | Off by default |
+| Where home is | `NETGALAXY_WORLDMAP_HOME` | A latitude and a longitude, e.g. `51.5, -0.12`. Empty: placed from your public internet address (the site details' `publicAddress`, else the address the internet has been knocking on) |
+| Detail | `NETGALAXY_WORLDMAP_DETAIL` | `city` (default): each address in its city, a 60 MB download each month, about 125 MB in the data folder. `country`: the country only, a 4 MB download |
+| Your own places database | `NETGALAXY_WORLDMAP_DATABASE` | The file path or web address of another database in MMDB format, such as MaxMind's GeoLite2-City. Empty: DB-IP's |
+
+It needs the data folder to be writable and the module to be able to reach `download.db-ip.com`.
+With city detail, leave about 300 MB free in the data folder: a new edition is written beside the
+old one, and where there is no room for both the old one is removed first. The Kubernetes base's
+200 MB volume is enough for that.
+
+Triage says when a database could not be fetched or refreshed, and when *Where home is* cannot be
+read.
+
+**Limits.** A place is where an address is registered: usually right to the city for a home line,
+and often only the data centre, or the company's head office, for anything hosted. An address
+behind a VPN service or a content network shows where that service's server is, not where the
+person is. Only the busiest 300 places per layer are drawn; the rest are counted. Connections are
+the busiest ones the module reads from ntopng each refresh, not every one. The outline of the
+world is [Natural Earth](https://www.naturalearthdata.com)'s, at 1:110m, which is too coarse to
+show the smallest countries; their places are still drawn.
 
 ## VPN connections
 
@@ -218,6 +331,10 @@ PYTHONPATH=../../../core/py NETGALAXY_MODE=sample NETGALAXY_SYSLOG_PORT=0 NETGAL
 Tests: `cd collector && ../.venv/bin/python -m pytest -q ../tests`.
 
 ## Set up the router (pfSense)
+
+All of this has been run against one router, a Netgate 3100 on pfSense Plus 23.09.1; see the
+note under [Blocking a whole country](#blocking-a-whole-country) before installing the script
+that blocking needs.
 
 1. **ntopng** (Diagnostics > ntopng Settings): enabled on the LAN interface.
 2. **A read-only ntopng user** for this app: in ntopng, Settings > Users > add a user with the
@@ -332,8 +449,9 @@ collector/netgalaxy/   ntopng.py (client), syslog.py (receiver + parsers), devic
                        pinger.py (latency and loss), unifi.py (controller client), wifi.py (where a connection breaks),
                        state.py (refresh loop), main.py (API), sample.py (sample network),
                        scale.py + graphops.py (shared with the Kubernetes module),
-                       plugins/ (optional add-ons: adblock.py)
-web/                   the front end (Three.js, no build step); js/plugins/ holds each plugin's page
+                       plugins/ (optional add-ons: adblock.py, worldmap.py)
+web/                   the front end (Three.js, no build step); js/plugins/ holds each plugin's page,
+                       data/ the outline of the world the world map draws
 deploy/k8s (the kustomize base), deploy/router (pfSense sync script)
 tests/
 ```

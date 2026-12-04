@@ -166,8 +166,8 @@ def test_the_plugin_is_off_unless_turned_on(settings, monkeypatch):
     monkeypatch.delenv("NETGALAXY_ADBLOCK_ENABLED", raising=False)
     main, client = _client(monkeypatch, NETGALAXY_BLOCKLIST_TOKEN="tok123")
     with client:
-        assert client.get("/api/v1/plugins").json()["plugins"] == [{"id": "adblock", "title": "Ad blocker", "enabled": False,
-                                                                    "tab": None, "summary": AdBlocker.summary}]
+        assert client.get("/api/v1/plugins").json()["plugins"][0] == {"id": "adblock", "title": "Ad blocker", "enabled": False,
+                                                                      "tab": None, "summary": AdBlocker.summary}
         assert client.get("/api/v1/plugins/adblock").status_code == 404
         assert client.get("/api/v1/plugins/adblock/feed?token=tok123").status_code == 404
         assert client.get("/api/v1/meta").json()["plugins"][0]["enabled"] is False

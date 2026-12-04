@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.5.0
+
+- **World map**, a second plugin. A map of the world with a line between home and every place
+  your network's traffic comes from or goes to: what the firewall turned away, who is using your
+  port forwards, where your devices are talking to, what was stopped on the way out, and where
+  VPN connections and knocks come from. Each is a layer that can be switched off. Countries are
+  shaded by how much they have; a click on a place lists its addresses, who each belongs to, and
+  a Block button where blocking makes sense.
+- The firewall layers can look back 15 minutes, an hour or 24 hours. For that the module now keeps
+  a day of history of what the firewall turned away, in memory, in five-minute steps.
+- Addresses are placed with a database kept in the data folder; none is sent anywhere. The
+  database (DB-IP's free one by default, credited on the page) is fetched once a month, and a
+  failed download keeps the copy in use. Your own MMDB database can be used instead.
+- New findings under Monitoring: a places database that could not be fetched or refreshed, and a
+  home location that cannot be read.
+- **Block a whole country.** Click a country on the world map and block it: one entry in the app,
+  every IPv4 range registered in that country for the router, from a list the app fetches once a
+  month. The panel says how many ranges that is and which of your devices are talking to that
+  country before anything is blocked; a blocked country is drawn struck out, with a red border that
+  pulses, and a ring round it if it is too small on the map for a border to show. The app refuses
+  your own country, and protected addresses are cut out of the ranges.
+- **The router's sync script changed** (`deploy/router/netgalaxy-sync.php`) and has to be copied to
+  the router again for country blocks to take effect. It asks for countries, checks and loads
+  their ranges under limits of their own, has a switch at its top to refuse them altogether, and
+  reports which list it fetched and whether the firewall could load it. A router on the older
+  script keeps working as before, with addresses only.
+- The script will not load a list with countries in it unless the firewall's tables have room
+  for it twice over (pf keeps two copies while it reloads its rules); short of room it changes
+  nothing and the page says so.
+- The script and the README now say which router this has been tested on: one Netgate 3100 on
+  pfSense Plus 23.09.1, and no other. Install it at your own discretion.
+- A plugin's page can now offer the module's Block control.
+- A block now shows as on the router as soon as the router reports a list that held it. Before, every block
+  stayed "waiting for the router" for as long as more were being added.
+- New dependency: `maxminddb`, which reads the database.
+
 ## 0.4.0
 
 - **Plugins.** The module can carry optional add-ons, each with a switch and settings of its own

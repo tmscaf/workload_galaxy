@@ -9,6 +9,7 @@ galaxy_core.plugins for what a plugin is and the rules it follows).
 from galaxy_core.plugins import Plugins
 
 from .adblock import AdBlocker
+from .worldmap import WorldMap
 
 PREFIX = "NETGALAXY"
-PLUGINS = Plugins([AdBlocker], prefix=PREFIX)
+PLUGINS = Plugins([AdBlocker, WorldMap], prefix=PREFIX)

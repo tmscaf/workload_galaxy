@@ -8,8 +8,10 @@ import logging
 import threading
 import time
 
+from galaxy_core.geo import CountryRanges, SampleRanges
+
 from .config import Settings
-from .blocks import BlockList
+from .blocks import COUNTRY, BlockList
 from .devices import Inventory
 from .graph import Builder
 from .ntopng import Ntopng, NtopngError
@@ -43,7 +45,9 @@ class NetState:
         self.reach = Reachability()
         protect = list(settings.lan_cidrs) + list(settings.block_protect) + [x for x in (settings.router_ip,
                    settings.site.get("publicAddress", "")) if x] + list(settings.sinkhole_ips)
-        self.blocks = BlockList(settings.data_dir, protect, allow_non_global=settings.mode == "sample")
+        # A country's address ranges, for blocking a whole country. Fetched only once a country is asked about.
+        self.countries = SampleRanges() if settings.mode == "sample" else CountryRanges(settings.data_dir)
+        self.blocks = BlockList(settings.data_dir, protect, allow_non_global=settings.mode == "sample", ranges=self.countries)
         self._targets = self.reach.targets_from(settings.site) if settings.mode != "sample" else {}
         self.sample = None
         self.ntopng: Ntopng | None = None
@@ -192,6 +196,8 @@ class NetState:
     def _refresh(self) -> dict:
         started, now, s = time.monotonic(), time.time(), self.settings
         self.reach.refresh(self._targets, now, wait=self.graph is None)     # the first picture waits for the answers
+        if any(k.startswith(COUNTRY) for k in self.blocks.entries):
+            self.countries.refresh(now)                                     # a new edition each month; a no-op otherwise
         source_error = self._read(now)
         fresh = source_error is None
         if fresh:
@@ -259,6 +265,19 @@ class NetState:
     def current(self) -> dict | None:
         with self._lock:
             return self.graph
+
+    def snapshot(self) -> dict | None:
+        """The router's latest reading as it arrived: devices and their busiest connections."""
+        return self._snap
+
+    def home_country(self) -> str:
+        """The country your own connection is in, as far as the list of country ranges can tell ('' when it cannot)."""
+        s = self.settings
+        for ip in (s.site.get("publicAddress", ""), s.isp_gateway):
+            cc = self.countries.country_of(ip) if ip else ""
+            if cc:
+                return cc
+        return ""
 
     def index(self):
         from .scale import Index
