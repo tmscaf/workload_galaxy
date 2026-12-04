@@ -69,6 +69,8 @@ function renderActions() {
     ui.renderDrawer(state.selection, true, state.detail);
     if (state.view === 'triage') triage.refreshActions();
     if (state.graph) ui.renderNetBox(state.graph.network);
+    const plug = pluginFor(state.view);
+    if (plug?.panel.refreshActions) plug.panel.refreshActions();
   });
 }
 
@@ -299,7 +301,7 @@ async function syncPlugins(list) {
     button.appendChild(badge);
     button.addEventListener('click', () => setView(view));
     document.querySelector('#topbar .sections').appendChild(button);
-    const panel = new mod.default(el, { base: API, copy: copyText, getJSON: (path) => getJSON(path),
+    const panel = new mod.default(el, { base: API, copy: copyText, getJSON: (path) => getJSON(path), actions,
       onShowOnMap(id) { setView(state.mapView); reveal({ type: 'node', id }); } });
     plugins.set(p.id, { id: p.id, view, el, badge, panel, Panel: mod.default, data: null });
     VIEW_NAMES.push(view); PANELS.push(view);

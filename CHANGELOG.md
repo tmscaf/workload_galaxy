@@ -6,7 +6,17 @@ The suite as a whole. Each part keeps its own, with the detail:
 
 ## Unreleased
 
-Suite bar 0.3.0, Network module 0.4.0.
+Suite bar 0.3.0, Network module 0.5.0.
+
+- **A world map for the Network module.** A second plugin places the network's traffic on a map
+  of the world: what the firewall turned away, port forwards, where devices are talking to, and
+  the VPN. Addresses are looked up in a database kept by the module, fetched monthly; none is
+  sent anywhere. The shared core gained the lookup (`galaxy_core.geo`). See the
+  [Network module's README](modules/network/README.md#world-map).
+- **Blocking a whole country**, from the world map. The router pulls the country's address
+  ranges like any other block, and its sync script has a switch to refuse them. The script on
+  the router has to be updated for this. See
+  [Blocking a whole country](modules/network/README.md#blocking-a-whole-country).
 
 - **Plugins.** A module can carry optional add-ons, each with its own switch and settings in
   Settings. The shared core has the frame; the Network module has the first one, an **ad

@@ -11,12 +11,17 @@
 // by whoever owns the page area (renderControl / sectionHtml) and are wired here through one
 // document-level listener on [data-act], so they keep working across the live re-renders. What the
 // user has typed or picked lives here, not in the DOM, so a refresh never loses it.
-import { esc, fmtAgo, fmtDur, plural } from './format.js';
+import { esc, fmtAgo, fmtDur, fmtNum, plural } from './format.js';
 
 const HEADER = { 'X-Requested-With': 'network-galaxy' };
 const EXPIRY = [['1d', '1 day'], ['7d', '7 days'], ['30d', '30 days'], ['never', 'Permanent']];
 const EXPIRY_TEXT = { '1d': 'for 1 day', '7d': 'for 7 days', '30d': 'for 30 days', never: 'permanently' };
 const WARNING = 'Blocks all traffic to and from these addresses for every device on your network.';
+const COUNTRY_WARNING = 'Blocks all traffic to and from every address registered in that country, for every device on your network. '
+  + 'Websites, apps and services hosted there stop working, and so does anything a device of yours needs from there.';
+// A whole country is one entry, named "country:CN".
+const isCountry = (t) => String(t || '').startsWith('country:');
+const countryCode = (t) => String(t).slice(8).toUpperCase();
 
 // ------------------------------------------------------------------ addresses
 function ipNum(s) {
@@ -67,6 +72,7 @@ export class Actions {
     this.busy = new Set();             // keys with a request in flight
     this.manual = { target: '', reason: '', expires: '7d' };
     this.pendingSignIn = null;         // what to carry on with after a successful sign-in
+    this.previews = new Map();         // country code -> what blocking it would mean (null while it is being asked)
     this._bindDom();
   }
 
@@ -132,14 +138,33 @@ export class Actions {
     else if (!b.inSync) { level = 'warn'; parts.push(`Router has not loaded the latest list yet · last checked ${fmtAgo(age)}`); }
     else parts.push(`Router up to date · last checked ${fmtAgo(age)}`);
     if (r.rejected > 0) { level = 'crit'; parts.push(`Router refused ${plural(r.rejected, 'line')}`); }
+    if (r.failed) { level = 'crit'; parts.push("Router's firewall could not load the list (its tables are full, or have no room for the countries)"); }
+    if (b.countries?.blocked && age != null && !r.countries) { level = 'warn'; parts.push("Router's sync script has to be updated before it takes countries"); }
+    if (r.skipped > 0) parts.push(`Router left out ${plural(r.skipped, 'country range')} that touch protected addresses`);
     return { level, text: parts.join(' · ') };
+  }
+
+  // What an entry is called: an address as it is, a country by its name.
+  nameOf(e) {
+    return isCountry(e.target) ? `${e.label || countryCode(e.target)} (whole country)` : e.target;
+  }
+
+  // Why an entry is not on the router yet, in a few words.
+  _waiting(e) {
+    if (this.session && !this.session.routerSync) return 'the router is not set up to pull this list yet';
+    const r = this.blocks?.router || {};
+    if (r.failed) return "the router's firewall could not load the list (its tables are full, or have no room for the countries)";
+    if (isCountry(e.target)) {
+      if (this.blocks?.countries?.waiting) return "the country's address ranges are still being fetched";
+      if (r.lastFetchS != null && !r.countries) return "the router's sync script has to be updated before it takes countries";
+    }
+    return 'waiting for the router…';
   }
 
   _entryState(e) {
     if (!e) return '';
     const by = e.by === 'admin' || !e.by ? 'you' : e.by;
-    const where = e.appliedAt ? `on the router since ${fmtClock(e.appliedAt)}`
-      : this.session && !this.session.routerSync ? 'the router is not set up to pull this list yet' : 'waiting for the router…';
+    const where = e.appliedAt ? `on the router since ${fmtClock(e.appliedAt)}` : this._waiting(e);
     return `Blocked by ${esc(by)} ${esc(fmtAgo(now() - e.at))} · <span class="${e.appliedAt ? 'ok' : 'wait'}">${esc(where)}</span>`
       + (e.expiresAt ? ` · <span class="dim">ends in ${esc(fmtLeft(e.expiresAt - now()))}</span>` : '');
   }
@@ -147,6 +172,8 @@ export class Actions {
   // ------------------------------------------------------------------ the Block control
   // spec: {key, targets:[{target, blocked}], reason, finding, label}. Returns '' when there is
   // nothing to show (no targets, or actions are off and nothing is blocked).
+  // A whole country is a spec with one target, "country:CN", plus {title: its name, note: anything worth
+  // knowing before blocking it}. It gets its own wording and a preview of how much it covers.
   renderControl(spec) {
     const items = (spec.targets || []).filter((t) => t && t.target).map((t) => ({ target: t.target, entry: this.entryFor(t.target, t.blocked || null) }));
     if (!items.length) return '';
@@ -159,12 +186,14 @@ export class Actions {
     let html = '';
     if (entries.length) {
       html += `<div class="blk-on">${entries.map((e) => `<div class="blk-row"><span class="blk-mark">⛔</span>
-        <div class="blk-txt"><b class="mono">${esc(e.target)}</b> ${this._entryState(e)}</div>
+        <div class="blk-txt">${isCountry(e.target) ? `<b>${esc(this.nameOf(e))}</b>${e.ranges ? ` <span class="dim">${fmtNum(e.ranges)} address ranges ·</span>` : ''}` : `<b class="mono">${esc(e.target)}</b>`} ${this._entryState(e)}</div>
         ${this.enabled ? `<button class="btn small" data-act="unblock" data-key="${esc(key)}" data-targets="${esc(e.target)}" ${busy ? 'disabled' : ''}>${busy ? 'Working…' : 'Unblock'}</button>` : ''}</div>`).join('')}</div>`;
     }
     if (open.length && this.enabled) {
       const p = this.panels.get(key);
-      if (!p) {
+      if (isCountry(open[0])) {
+        html += this._countryHtml(spec, p, busy);
+      } else if (!p) {
         html += `<button class="btn small blk-btn" data-act="open" data-key="${esc(key)}" title="${esc(WARNING)}">⛔ Block ${open.length === 1 ? esc(open[0]) : `${open.length} addresses`}…</button>`;
       } else {
         html += `<div class="blk-panel">
@@ -179,6 +208,40 @@ export class Actions {
       }
     }
     return `<div class="blk" data-blk="${esc(key)}">${html}</div>`;
+  }
+
+  // The control for a whole country: a button, then a panel that says how much it covers before anything is blocked.
+  _countryHtml(spec, p, busy) {
+    const key = spec.key, cc = countryCode(spec.targets[0].target);
+    const name = spec.title || cc;
+    if (!p) return `<button class="btn small blk-btn" data-act="open" data-key="${esc(key)}" title="${esc(COUNTRY_WARNING)}">⛔ Block all of ${esc(name)}…</button>`;
+    const pre = this.previews.get(cc);
+    let covers, stop = false;
+    if (!pre) covers = '<span class="dim">Counting its address ranges…</span>';
+    else if (pre.home) { covers = `<span class="wait">${esc(name)} is the country your own internet connection is in. Blocking it would cut you off, so it cannot be blocked.</span>`; stop = true; }
+    else if (pre.error) { covers = `<span class="wait">${esc(cap(pre.error))}.</span>`; stop = true; }
+    else covers = `${fmtNum(pre.ranges)} address ranges, ${fmtNum(pre.addresses)} addresses`;
+    const r = this.blocks?.router || {};
+    return `<div class="blk-panel">
+      <div class="blk-h">Block a whole country</div>
+      <div class="blk-list"><b>${esc(name)}</b>: every address registered there<br>${covers}</div>
+      <label class="blk-l">Reason<input type="text" data-act-input="reason" data-key="${esc(key)}" data-focus="r:${esc(key)}" value="${esc(p.reason)}" maxlength="300"></label>
+      <div class="blk-l">For</div>${this._expiryHtml(key, p.expires)}
+      <p class="blk-warn">${esc(COUNTRY_WARNING)}</p>
+      ${spec.note ? `<p class="blk-note">${esc(spec.note)}</p>` : ''}
+      ${this.session && !this.session.routerSync ? '<p class="blk-note">The router is not set up to pull this list yet, so the block takes effect once it is.</p>'
+      : r.lastFetchS != null && !r.countries ? '<p class="blk-note">The router\'s sync script does not take countries yet. The block is kept here and takes effect once the script on the router is updated.</p>' : ''}
+      <div class="blk-btns"><button class="btn small danger" data-act="confirm" data-key="${esc(key)}" ${busy || stop || !pre ? 'disabled' : ''}>${busy ? 'Blocking…' : 'Block the country'}</button>
+        <button class="btn small" data-act="cancel" data-key="${esc(key)}" ${busy ? 'disabled' : ''}>Cancel</button></div></div>`;
+  }
+
+  async _preview(cc) {
+    if (this.previews.has(cc)) return;
+    this.previews.set(cc, null);
+    try { this.previews.set(cc, await this._get(`api/v1/blocks/country/${encodeURIComponent(cc)}`)); }
+    catch (err) { this.previews.set(cc, { error: `the country's address ranges could not be read (${err.message})` }); }
+    setTimeout(() => this.previews.delete(cc), 120000);      // asked again the next time, in case something changed
+    this._changed();
   }
 
   _expiryHtml(key, value) {
@@ -196,11 +259,11 @@ export class Actions {
     const busy = (k) => this.busy.has(k);
     const rows = entries.map((e) => {
       const k = `u:${e.target}`;
-      return `<tr><td class="mono nw">${esc(e.target)}</td>
+      return `<tr><td class="${isCountry(e.target) ? '' : 'mono '}nw">${esc(this.nameOf(e))}${e.ranges ? `<br><span class="dim">${fmtNum(e.ranges)} address ranges</span>` : ''}</td>
         <td>${e.label ? `<b>${esc(e.label)}</b>` : ''}${e.label && e.reason ? '<br>' : ''}<span class="dim">${esc(e.reason || (e.label ? '' : 'no reason given'))}</span></td>
         <td class="nw" title="${esc(new Date(e.at * 1000).toLocaleString())}">${esc(fmtAgo(now() - e.at))}</td>
         <td class="nw">${e.expiresAt ? `in ${esc(fmtLeft(e.expiresAt - now()))}` : 'never'}</td>
-        <td class="nw">${e.appliedAt ? `<span class="ok">since ${esc(fmtClock(e.appliedAt))}</span>` : `<span class="wait">${this.session && !this.session.routerSync ? 'router not connected' : 'waiting for the router…'}</span>`}</td>
+        <td class="${isCountry(e.target) && !e.appliedAt ? '' : 'nw'}">${e.appliedAt ? `<span class="ok">since ${esc(fmtClock(e.appliedAt))}</span>` : `<span class="wait">${this.session && !this.session.routerSync ? 'router not connected' : esc(this._waiting(e))}</span>`}</td>
         <td class="num">${this.enabled ? `<button class="btn small" data-act="unblock" data-key="${esc(k)}" data-targets="${esc(e.target)}" ${busy(k) ? 'disabled' : ''}>${busy(k) ? 'Working…' : 'Unblock'}</button>` : ''}</td></tr>`;
     }).join('');
     const m = this.manual;
@@ -214,13 +277,14 @@ export class Actions {
         <p class="blk-warn">${esc(WARNING)} Ranges up to /${b.minPrefix || 24}. Your own network and the router can never be blocked.</p></form>`
       : `<p class="blk-signin"><button class="link" data-act="signin">Sign in</button> to block an address yourself.</p>`;
     const why = (h) => h.how === 'expired' ? 'expired' : `removed${h.removedBy && h.removedBy !== 'admin' ? ` by ${h.removedBy}` : ' by you'}`;
-    return `<h2 class="tg-h">Blocked <span class="hint">${plural(entries.length, 'address', 'addresses')} · the router pulls this list about once a minute</span></h2>
+    const lands = entries.filter((e) => isCountry(e.target)).length;
+    return `<h2 class="tg-h">Blocked <span class="hint">${plural(entries.length - lands, 'address', 'addresses')}${lands ? ` and ${plural(lands, 'country', 'countries')}` : ''} · the router pulls this list about once a minute</span></h2>
       ${st ? `<div class="blk-status ${st.level}"><span class="dot"></span>${esc(st.text)}</div>` : ''}
       ${entries.length ? `<table class="tg-table blk-table"><thead><tr><th>Address</th><th>What and why</th><th>Blocked</th><th>Ends</th><th>On the router</th><th></th></tr></thead>
         <tbody>${rows}</tbody></table>` : '<div class="blk-empty">Nothing is blocked. Use Block on a finding or an internet service, or type an address below.</div>'}
       ${form}
       ${hist.length ? `<details class="blk-hist" data-key="blk-hist"><summary>Recently removed (${hist.length})</summary><ul>${hist.map((h) => `<li>
-        <span class="mono">${esc(h.target)}</span> <span class="dim">${esc(h.label || h.reason || '')}</span>
+        <span class="${isCountry(h.target) ? '' : 'mono'}">${esc(this.nameOf(h))}</span> <span class="dim">${esc(isCountry(h.target) ? h.reason || '' : h.label || h.reason || '')}</span>
         <span class="when">${esc(why(h))} ${esc(fmtAgo(now() - (h.removedAt || h.at)))}</span></li>`).join('')}</ul></details>` : ''}`;
   }
 
@@ -262,6 +326,8 @@ export class Actions {
     if (act === 'open') {
       const spec = this.specs.get(key);
       this.panels.set(key, { reason: spec?.reason || '', expires: '7d' });
+      const first = spec?.targets?.[0]?.target;
+      if (isCountry(first)) this._preview(countryCode(first));
       this._changed(`r:${key}`);
     } else if (act === 'cancel') {
       this.panels.delete(key); this._changed();
@@ -273,7 +339,7 @@ export class Actions {
       this._withSession(() => this._block(key), this._describe(key));
     } else if (act === 'unblock') {
       const targets = (el.dataset.targets || '').split(',').filter(Boolean);
-      this._withSession(() => this._unblock(key, targets), `unblock ${targets.join(', ')}`);
+      this._withSession(() => this._unblock(key, targets), `unblock ${this._names(targets)}`);
     } else if (act === 'signin') {
       this.openSignIn();
     } else if (act === 'signout') {
@@ -284,7 +350,13 @@ export class Actions {
   _describe(key) {
     const spec = this.specs.get(key);
     const open = (spec?.targets || []).map((t) => t.target).filter((t) => !this.entryFor(t));
+    if (isCountry(open[0])) return `block all of ${spec.title || countryCode(open[0])}`;
     return `block ${open.length === 1 ? open[0] : plural(open.length, 'address', 'addresses')}`;
+  }
+
+  // Targets as people read them: countries by name.
+  _names(targets) {
+    return targets.map((t) => (isCountry(t) ? this.nameOf(this.entryFor(t) || { target: t }) : t)).join(', ');
   }
 
   _changed(focus) {
@@ -342,7 +414,7 @@ export class Actions {
 
   _afterBlock(added, errors, expires) {
     if (added.length) {
-      const what = added.length === 1 ? added[0].target : plural(added.length, 'address', 'addresses');
+      const what = added.length === 1 ? this.nameOf(added[0]) : plural(added.length, 'address', 'addresses');
       const when = this.session && !this.session.routerSync ? 'The router is not set up to pull this list yet.' : 'The router picks it up within a minute.';
       this.notify(`Blocked ${what} ${EXPIRY_TEXT[expires] || ''}. ${when}`, 'ok');
       this.reloadSoon();
@@ -356,8 +428,9 @@ export class Actions {
     const done = [], failed = [];
     for (const t of targets) {
       const res = await this._send('DELETE', 'api/v1/blocks/' + encodeURIComponent(t));
-      if (res.status === 401) { this.busy.delete(key); return this._signedOut(() => this._unblock(key, targets), `unblock ${targets.join(', ')}`); }
-      if (res.ok) { done.push(t); this._setBlocks(res.data); } else failed.push(`${t}: ${res.detail}`);
+      if (res.status === 401) { this.busy.delete(key); return this._signedOut(() => this._unblock(key, targets), `unblock ${this._names(targets)}`); }
+      const name = this._names([t]);
+      if (res.ok) { done.push(name); this._setBlocks(res.data); } else failed.push(`${name}: ${res.detail}`);
     }
     this.busy.delete(key);
     if (done.length) { this.notify(`Unblocked ${done.join(', ')}. The router drops it on its next check.`, 'ok'); this.reloadSoon(); }
