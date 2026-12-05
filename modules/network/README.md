@@ -27,6 +27,7 @@ Every screenshot here is the built-in sample network, which you can
 - [A look around](#a-look-around) · [Run it without a router](#run-it-without-a-router)
 - [What it reports](#what-it-reports) · [Where the data comes from](#where-the-data-comes-from)
 - [Blocking](#blocking) · [Blocking a whole country](#blocking-a-whole-country)
+- [Defences on the map](#defences-on-the-map)
 - [Plugins](#plugins): [Ad blocker](#ad-blocker) · [World map](#world-map)
 - [VPN connections](#vpn-connections) · [Wi-Fi: where does a connection break?](#wi-fi-where-does-a-connection-break)
 - [Set up the router (pfSense)](#set-up-the-router-pfsense) · [Deploy to Kubernetes](#deploy-to-kubernetes) · [The site file](#the-site-file)
@@ -40,8 +41,16 @@ Every screenshot here is the built-in sample network, which you can
 | A point beyond the gateway | An internet service your devices use, grouped by service ("Netflix", "github.com"), not by address |
 | A line | Traffic; brighter means more of it |
 | "The internet (inbound)" | What the outside can reach through your port forwards |
+| A pink diamond | A defence: DNS blocking, the firewall, or your block list. A dashed line to it is something it stopped |
 | Triage | Findings in plain words: what was seen, why it matters, what to do |
 | Wi-Fi | Where a connection breaks: latency and loss hop by hop, access points, every Wi-Fi device's signal and drops |
+
+**Strata** stacks the same network in planes: the internet, the defences in between (DNS
+blocking, the firewall, your own block list), your devices, the addresses in use, and the router.
+A dashed red line to a defence is something that was stopped there; see
+[Defences on the map](#defences-on-the-map).
+
+![Strata: the internet, the defences, devices, addresses and the router as stacked planes](../../docs/screenshots/network-strata.png)
 
 **Triage** reports findings in plain words: a device talking to a known-bad address, unusual
 upload volume, port forwards open to everyone, port scans, repeated blocked lookups, newly
@@ -205,6 +214,25 @@ App setup: Secret `network-galaxy-actions` with `admin-password` and `blocklist-
 > `ALLOW_COUNTRIES` to `false` at the top of the script, and the router then never loads anything
 > wider than a /24. Nothing in this module is needed for the router to keep working: delete the
 > cron entry and the script, and it is as it was.
+
+## Defences on the map
+
+What stands between your devices and the internet is drawn too. In **Strata** it has a plane of
+its own, *Defences*, between the internet and your devices; in **Galaxy** the same points ring
+the centre. A dashed, red-grey line to one of them is something that was stopped there. It
+carries a count, never a rate, and is not listed among the connections.
+
+![The Defences plane in Strata, with DNS blocking selected](../../docs/screenshots/network-defences.png)
+
+| Point | Shown when | Lines to it | Its panel |
+|---|---|---|---|
+| **DNS blocking** | `NETGALAXY_SINKHOLE_IPS` is set | From each device connecting to the block page now | Blocked connections per device; with the [ad blocker](#ad-blocker) on, how many names it publishes and a link to its page |
+| **Firewall** | The router's firewall log is arriving | From *The internet (inbound)* when there are port forwards; from a device whose outgoing attempt was refused | Attempts turned away, how many sources, how many on a known-bad list, and who knocked most |
+| **Your block list** | You have blocked at least one address | From each blocked service still on the map | How many addresses, and whether the router has applied them |
+
+Two limits. Outside addresses the firewall turned away are not on the map, so they show as one
+count and one line, not a line each. And DNS blocking shows which devices are being blocked and
+how much, not which names they asked for.
 
 ## Plugins
 

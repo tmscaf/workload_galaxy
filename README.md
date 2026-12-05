@@ -12,7 +12,7 @@ why, and what to do about it.
 | Module | Watches | Version | Start here |
 |---|---|---|---|
 | [Kubernetes](#kubernetes) | Kubernetes and OpenShift projects: workloads, pods, hosts, who calls whom, and where latency starts | 0.12.0 | [Kubernetes module](modules/kubernetes/README.md) |
-| [Network](#network) | A home or small-office network behind a pfSense router: every device, what it talks to, what the firewall turns away, Wi-Fi and VPN | 0.5.0 | [Network module](modules/network/README.md) |
+| [Network](#network) | A home or small-office network behind a pfSense router: every device, what it talks to, what the firewall turns away, Wi-Fi and VPN | 0.6.0 | [Network module](modules/network/README.md) |
 | [ESXi](#esxi) | A VMware ESXi host: virtual machines, the networks and datastores they hang off, capacity and right-sizing | 0.3.0 | [ESXi module](modules/esxi/README.md) |
 
 Each module is a separate service: run one on its own, or put several behind
@@ -41,15 +41,17 @@ the 24 fault scenarios in the demo, and deploying to k3s, Rancher or OpenShift.
 
 For a home or small-office network behind a pfSense router. A star is a device, a point beyond
 the gateway is an internet service, and a line is traffic. **Triage** reports what looks wrong
-in plain words, **Wi-Fi** shows where a connection breaks, and an optional **World map** shows
-where on Earth your traffic comes from and goes to. Addresses, and whole countries, can be
-blocked from the page behind a separate password.
+in plain words, and **Strata** stacks the network in planes with its defences in between: DNS
+blocking, the firewall and your own block list, each with a line for whatever it stopped.
+**Wi-Fi** shows where a connection breaks, and an optional **World map** shows where on Earth
+your traffic comes from and goes to. Addresses, and whole countries, can be blocked from the
+page behind a separate password.
 
 ![The Galaxy view of a home network](docs/screenshots/network-galaxy.png)
 
 <p>
+  <a href="docs/screenshots/network-strata.png"><img src="docs/screenshots/network-strata.png" width="49%" alt="Strata: the network in planes, with its defences between the internet and the devices"></a>
   <a href="docs/screenshots/network-worldmap.png"><img src="docs/screenshots/network-worldmap.png" width="49%" alt="World map: where traffic comes from and goes to"></a>
-  <a href="docs/screenshots/network-triage.png"><img src="docs/screenshots/network-triage.png" width="49%" alt="Network triage: findings in plain words"></a>
 </p>
 
 **[Network module](modules/network/README.md)**: more screenshots, what it reports, router
