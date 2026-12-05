@@ -1,21 +1,73 @@
-# Workload Galaxy
+# Workload Galaxy for Kubernetes
 
-Topology, traffic and latency-risk explorer for Kubernetes / OpenShift projects.
-It shows every workload, its pods and the hosts under them, who calls whom
-(upstream / downstream, across projects), which way data is flowing, and where
-latency is likely being introduced — as an animated 3D **Galaxy**, a layered
-**Strata** view (end users → services → pods → hosts) and a **Cascade** view
-(call-depth waterfall with failure propagation), all sharing one selection.
+A live map of Kubernetes and OpenShift projects that says what is wrong, why, and what to do
+about it. It shows every workload, its pods and the hosts under them, who calls whom across
+projects, which way data is flowing, and where latency starts.
 
-Built to be embedded in a larger suite: a versioned JSON API plus a UI that
-runs in an iframe and talks `postMessage`.
+![The Galaxy view of a Kubernetes cluster on a bad release day](../../docs/screenshots/kubernetes-galaxy.png)
 
-| | |
+It is the Kubernetes module of the [Workload Galaxy](../../README.md) suite, and it runs on its
+own: one deployment in the cluster, or a process on your machine pointed at a kubeconfig.
+
+- **Read-only.** The collector's access is read-only and excludes Secrets. Fixes are text and
+  commands to copy; nothing is ever applied to the cluster.
+- **Useful with cluster access alone.** That gives topology from what is declared and
+  configured, pod health and the diagnoses. An optional node agent adds live flows, kernel
+  round-trip times and retransmits; service-mesh metrics add request rates and latency.
+- **Built for large estates.** Healthy projects roll up and only what is failing is drawn; the
+  demo includes a 600-project estate.
+- **Works air-gapped.** The front end is vendored: no CDN and no build step.
+
+Every screenshot here is the built-in simulated cluster, which you can
+[run in Docker](#try-it-in-a-minute).
+
+## Contents
+
+- [A look around](#a-look-around) · [Try it in a minute](#try-it-in-a-minute)
+- [What you see](#what-you-see) · [Large estates](#large-estates)
+- [Where the data comes from](#where-the-data-comes-from): [What Triage can diagnose](#what-triage-can-diagnose) · [Sizing advice](#ways-to-fix-it-sizing-advice) · [Latency / risk signals](#latency--risk-signals)
+- [Run it](#run-it): [Demo](#showcase-on-your-machine-docker-no-cluster) · [Fault scenarios](#fault-scenarios-demo) · [Against any cluster](#against-any-cluster-from-your-machine-read-only-no-agent) · [k3s](#k3s-without-a-registry) · [OpenShift](#openshift)
+- [Versioning](#versioning) · [Configuration](#configuration) · [API](#api-for-the-suite)
+- [Security](#security) · [Limits worth knowing](#limits-worth-knowing) · [Layout](#layout) · [Development](#development)
+
+## A look around
+
+Start in **Triage** when something is broken. It lists every problem with its likely cause, the
+evidence, copy-ready `oc` / `kubectl` commands, and sized fixes ("raise the CPU limit from 500m
+to 1"). Symptoms are folded under the root cause they clear with.
+
+![Triage: 13 problems, grouped by project, with ways to fix each](../../docs/screenshots/kubernetes-triage.png)
+
+Click anything on the map for its diagnosis, latest rollout, warning events and status.
+
+![A deployment selected in the Galaxy view, with its diagnosis and fixes](../../docs/screenshots/kubernetes-galaxy-detail.png)
+
+The same cluster in three more views, all sharing one selection:
+
+| View | Shows |
 |---|---|
-| `collector/` | Python service: reads the cluster API, merges telemetry, scores risk, serves API + UI |
-| `agent/` | Optional node agent (DaemonSet): live TCP/UDP flows, kernel RTT, retransmits, queue backpressure |
-| `web/` | The UI — Three.js (vendored, no CDN, works air-gapped), no build step |
-| `deploy/k8s` | Base manifests (kustomize) · `deploy/openshift` OpenShift overlay |
+| **Strata** | Stacked planes: end users, services, pods and containers, hosts |
+| **Cascade** | The call graph as a left-to-right waterfall, one column per hop, with failures flowing back from their root cause |
+| **Gibson** | The cluster as a city: towers are workloads, floors are pods, traces are calls |
+
+![Strata view with a StatefulSet selected](../../docs/screenshots/kubernetes-strata.png)
+
+![Cascade view](../../docs/screenshots/kubernetes-cascade.png)
+
+![Gibson view](../../docs/screenshots/kubernetes-gibson.png)
+
+## Try it in a minute
+
+With Docker, from a clone of the repository:
+
+```bash
+modules/kubernetes/scripts/demo-local.sh        # opens http://127.0.0.1:8099/?view=triage
+modules/kubernetes/scripts/demo-local.sh stop
+```
+
+It runs a simulated OpenShift cluster with six deployments failing six ways. The **Simulate**
+menu in the top bar switches between five presets and 24 single fault scenarios;
+[Run it](#run-it) has the rest, including a 600-project estate and pointing it at a real cluster.
 
 ## What you see
 
@@ -532,6 +584,15 @@ Node ids: `wl:<ns>/<Kind>/<name>`, `entry:<ns>/<Kind>/<name>`, `svc:<ns>/<name>`
   without it, UDP edges show connections only.
 - Config inference is conservative (bare names only count in address-like
   keys) and can't see dependencies configured only through Secrets.
+
+## Layout
+
+| | |
+|---|---|
+| `collector/` | Python service: reads the cluster API, merges telemetry, scores risk, serves API + UI |
+| `agent/` | Optional node agent (DaemonSet): live TCP/UDP flows, kernel RTT, retransmits, queue backpressure |
+| `web/` | The UI — Three.js (vendored, no CDN, works air-gapped), no build step |
+| `deploy/k8s` | Base manifests (kustomize) · `deploy/openshift` OpenShift overlay |
 
 ## Development
 

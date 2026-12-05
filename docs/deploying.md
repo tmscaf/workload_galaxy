@@ -15,8 +15,28 @@ secrets. The pieces below are how that is kept true.
 | Base manifests | `<part>/deploy/k8s` | yes |
 | Your overlay, one per part | a private folder of your choice | no |
 | Which cluster to deploy to | `~/.config/workload-galaxy/deploy.env` on your machine | no |
-| Every secret | `~/.config/workload-galaxy/secrets.env` on the cluster ([Secrets](../README.md#secrets)) | no |
+| Every secret | `~/.config/workload-galaxy/secrets.env` on the cluster ([Secrets](#secrets)) | no |
 | What each module reads (hosts, accounts, groups) | the suite's Settings page, saved by each module | no |
+
+## Secrets
+
+No password or token belongs in this repository, in a deploy command, or on a laptop. On a
+cluster, every secret the suite needs lives in one private file on the cluster machine
+(`~/.config/workload-galaxy/secrets.env`, readable only by its owner), and
+[`tools/cluster-secrets.sh`](../tools/cluster-secrets.sh) turns that file into the Kubernetes
+Secrets each module reads:
+
+```bash
+ssh <cluster> 'bash -s -- init' < tools/cluster-secrets.sh   # once: build the file
+ssh <cluster> 'bash -s -- list' < tools/cluster-secrets.sh   # which values are set (never the values)
+ssh <cluster> 'bash -s -- sync' < tools/cluster-secrets.sh   # file -> Kubernetes Secrets
+```
+
+`init` copies in whatever the cluster's Secrets already hold, generates the values the suite
+invents itself (the Settings admin password, the settings token, the Kubernetes module's agent
+token) and leaves the rest empty to fill in. To change a secret, edit the file on the cluster
+and run `sync`: it rewrites only the Secrets that changed and restarts only the workloads that
+use them. The deploy tool runs `sync` itself.
 
 ## An overlay
 

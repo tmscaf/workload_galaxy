@@ -6,9 +6,9 @@ and the terms a contribution comes in under. Everyone taking part is expected to
 
 ## Run it
 
-Every part runs on made-up data with nothing to connect to; the commands are in the
-[README](README.md#try-it). You need Python 3.12 or newer, and Docker only for the Kubernetes
-demo script and for building images.
+Every part runs on made-up data with nothing to connect to; the [README](README.md#try-it)
+links to the commands for each. You need Python 3.12 or newer, and Docker only for the demo
+commands that use it and for building images.
 
 Each part keeps its own virtual environment and its own tests:
 
@@ -52,7 +52,7 @@ every push and pull request.
   logs and screenshots come from the sample or demo data, or from documentation ranges
   (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `example.net`).
 - **No secrets, ever.** Not in code, tests, manifests or commit messages. See
-  [Secrets](README.md#secrets).
+  [Secrets](docs/deploying.md#secrets).
 - **The licence header on new source files.** Every source file starts with the same two lines,
   in that language's comment style: `Copyright (C) 2026 Troy Scafuro` and
   `SPDX-License-Identifier: AGPL-3.0-only`. Copy them from the file next to yours.
