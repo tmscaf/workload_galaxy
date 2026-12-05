@@ -75,6 +75,14 @@ def test_api_lists_modules_with_state_and_serves_the_page():
         asset = page.text.split('src="')[1].split('"')[0]
         assert c.get("/" + asset).status_code == 200
         assert c.get("/v/x/../../app/galaxyshell/config.py").status_code == 404
+        # added to a Home Screen, the suite opens as an app: the page names a manifest, and the manifest's icons are there
+        assert 'rel="manifest" href="manifest.webmanifest"' in page.text and 'id="fullButton"' in page.text
+        manifest = c.get("/manifest.webmanifest")
+        assert manifest.headers["content-type"].startswith("application/manifest+json") and manifest.json()["display"] == "standalone"
+        for src in {i["src"] for i in manifest.json()["icons"]} | {"icons/apple-touch-icon.png"}:
+            got = c.get("/" + src)
+            assert got.status_code == 200 and got.headers["content-type"] == "image/png" and got.content[:4] == b"\x89PNG"
+        assert c.get("/icons/..%2Fcss%2Fshell.css").status_code == 404 and c.get("/icons/nope.png").status_code == 404
         assert c.get("/healthz").json() == {"ok": True}
 
 

@@ -6,12 +6,13 @@
 //
 // Galaxy: the host sits at the centre, its VMs orbit it in one arm per group, and what they hang
 // off sits on the rim: datastores and port groups first, physical network cards beyond them.
+// A graphics card is part of the host, so it sits right beside it, inside the first orbit.
 //
 // The planes of the strata view, top to bottom (the keys are the engine's, the meaning is the host's):
 //   users     networks: port groups, and the physical cards that carry them out of the host
 //   services  the virtual machines
 //   pods      what each VM uses: its slot on the host while it runs, and each of its disks
-//   hosts     the host and its datastores
+//   hosts     the host, its graphics cards and its datastores
 import { hash01, visiblePods } from './format.js';
 
 export const GALAXY = { R1: 48, RS: 32, TWIST: 0.34, MIN_ARC: 15 };
@@ -134,7 +135,8 @@ export function computeLayouts(graph) {
 
   // What VMs hang off sits past the outermost orbit, near whoever uses it: datastores and port
   // groups first, then the physical cards the port groups leave by.
-  const externals = nodes.filter((n) => n.kind === 'external');
+  const gpus = nodes.filter((n) => n.kind === 'external' && n.scope === 'gpu');
+  const externals = nodes.filter((n) => n.kind === 'external' && n.scope !== 'gpu');
   const outer = (n) => n.scope === 'uplink';
   const extR = ringR(maxDepth + 1) + 8;
   const meanAngle = (ids, fallback) => (ids.length ? Math.atan2(ids.reduce((s, p) => s + Math.sin(angle.get(p)), 0), ids.reduce((s, p) => s + Math.cos(angle.get(p)), 0)) : fallback);
@@ -148,6 +150,14 @@ export function computeLayouts(graph) {
       const r = outer(n) ? extR + G.RS * 0.8 : extR;
       galaxy.set(n.id, { x: Math.cos(ang) * r, y: (hash01(n.id) - 0.5) * 10, z: Math.sin(ang) * r });
     }
+  }
+  // Graphics cards hug the host, each on the side of the VM that holds it.
+  const cardR = G.R1 * 0.7;
+  const cardItems = gpus.map((n) => ({ n, ang: meanAngle(preds.get(n.id).filter((p) => angle.has(p)), hash01(n.id) * TAU) })).sort((x, y) => x.ang - y.ang);
+  spreadAngles(cardItems, 0.7);
+  for (const { n, ang } of cardItems) {
+    angle.set(n.id, ang);
+    galaxy.set(n.id, { x: Math.cos(ang) * cardR, y: 3, z: Math.sin(ang) * cardR });
   }
   for (const n of nodes) if (n.kind === 'clients') galaxy.set(n.id, { x: 0, y: 6, z: 0 });
 
@@ -220,8 +230,10 @@ export function computeLayouts(graph) {
     // In the galaxy a single host is the centre everything orbits; several share the centre.
     galaxy.set(h.id, { x: Math.cos(ang) * hostR * 0.25, y: 0, z: Math.sin(ang) * hostR * 0.25 });
   });
-  // Datastores sit around the host on the bottom plane, under the VMs that use them.
-  const storeR = Math.max(46, hostR + 40, (stores.length * 30) / TAU);
+  // Graphics cards sit right beside the host on the bottom plane; datastores around both, under the VMs that use them.
+  const cardsR = hostR ? hostR + 20 : 30;
+  placeNear(gpus, cardsR, (n) => preds.get(n.id) || [], STRATA.hosts);
+  const storeR = Math.max(cardsR + 26, hostR + 40, (stores.length * 30) / TAU);
   placeNear(stores, storeR, (n) => preds.get(n.id) || [], STRATA.hosts);
   if (stores.length <= 4) stores.forEach((n, i) => {
     const ang = -Math.PI / 2 + ((i + 0.5) / stores.length) * TAU + 0.5;

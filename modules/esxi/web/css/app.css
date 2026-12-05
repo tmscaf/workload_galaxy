@@ -525,7 +525,12 @@ table.mini td.num { text-align: right; color: var(--muted); }
 body.drawer-open .tg-net { grid-template-columns: 1fr; }
 
 /* ====================================================================== ESXi Galaxy */
-.lbl.ext-storage .n { color: #ffd0b5; } .lbl.ext-uplink .n { color: #ffe9a3; }
+.lbl.ext-storage .n { color: #ffd0b5; } .lbl.ext-uplink .n { color: #ffe9a3; } .lbl.ext-gpu .n { color: #dff7a3; }
+/* a graphics card's load over the last minutes (drawer) */
+.spark { display: block; width: 100%; height: 34px; margin: 8px 0 3px; }
+.spark .line { fill: none; stroke: #b8f044; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.spark .fill { fill: rgba(184, 240, 68, 0.13); stroke: none; }
+.spark.hot .line { stroke: var(--warn); } .spark.hot .fill { fill: rgba(255, 181, 71, 0.13); }
 .net-tile .v.w, .tg-stat .v.w { color: var(--warn); } .net-tile .v.c, .tg-stat .v.c { color: var(--crit); }
 /* a usage bar with its figure beside it (drawer) */
 .use { display: grid; grid-template-columns: minmax(48px, 84px) 1fr; align-items: center; gap: 9px; }

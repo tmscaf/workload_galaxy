@@ -1,6 +1,9 @@
 # Workload Galaxy shell
 
-The suite's front door: one bar across the top, and the selected module underneath.
+The suite's front door: one bar across the top, and the selected module underneath. It is the
+part of the [Workload Galaxy](../README.md) suite that puts the modules behind one address.
+
+![The suite bar with the module selector open](../docs/screenshots/suite-bar.png)
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
@@ -16,6 +19,8 @@ The suite's front door: one bar across the top, and the selected module undernea
 - **The rest of the bar** describes the module in view: what it is watching, its version,
   whether it is on sample data, and a link that opens it on its own.
 
+- **Full screen**, the square of corners beside Settings, fills the screen with the whole suite,
+  bar and module, and hides the browser's own bars. See [On a phone or tablet](#on-a-phone-or-tablet).
 - **Settings**, at the right end, opens the settings area in place of the module.
 
 The module in view is kept in the address (`#esxi`), so a link or a reload comes back to it, and
@@ -26,6 +31,8 @@ is remembered for the next visit. The selector works with the keyboard: arrow ke
 The settings area is where modules are turned on and off, and where each one is told what to
 read: its host, its account, how things are grouped. Each module's form is drawn from what the
 module itself says it takes, so a new module needs no page of its own.
+
+![The settings area with a module's form](../docs/screenshots/suite-settings.png)
 
 - **One sign-in.** The area is behind the shell's admin password. Viewing the modules needs none.
   Five wrong passwords from one address lock sign-in for five minutes.
@@ -68,7 +75,7 @@ pass through it on the way to the module and are not kept.
 
 ## Run it
 
-Start the modules you want (see the [suite README](../README.md#try-it) for running each on
+Start the modules you want (the [suite README](../README.md#try-it) links to running each on
 made-up data), then:
 
 ```bash
@@ -91,7 +98,7 @@ docker run --rm -p 8089:8080 --read-only -e GALAXY_MODULES="esxi=http://esxi-gal
 folder. The overlay for your cluster, which says where the modules
 are, lives outside the repository; [docs/deploying.md](../docs/deploying.md) shows one and how
 `tools/deploy-k3s.sh shell` builds, ships and applies it. The admin password and the settings
-token come from the cluster's private secrets file (see [Secrets](../README.md#secrets)).
+token come from the cluster's private secrets file (see [Secrets](../docs/deploying.md#secrets)).
 
 ## Configuration
 
@@ -110,6 +117,23 @@ token come from the cluster's private secrets file (see [Secrets](../README.md#s
 
 The ids `kubernetes`, `network` and `esxi` get their names and one-line descriptions
 automatically. Any other id is listed under its own name.
+
+## On a phone or tablet
+
+The **Full screen** button uses the browser's own full screen, where it has one for a page:
+desktop browsers, Android, and Safari on an iPad. Browsers on an iPhone have none, and nor do
+some other browsers on an iPad. There the button says so, and the way to lose the browser's bars
+is to put the suite on the Home Screen:
+
+1. Open the suite in the browser and tap **Share**, then **Add to Home Screen**. If the
+   browser's share menu does not offer that, do it once from Safari.
+2. Open it from the new icon. It runs as an app of its own: no address bar, no tabs, the whole
+   suite on the screen. The Full screen button is not shown there, as there is nothing to hide.
+
+An app on the Home Screen keeps its own sign-ins, apart from the browser's, so the first time
+you will be asked for the settings or action password again. The page carries a web app manifest
+(`/manifest.webmanifest`) and icons (`/icons/`) for this; nothing is installed and nothing works
+offline.
 
 ## Limits
 

@@ -1,0 +1,15 @@
+{
+  "name": "Workload Galaxy",
+  "short_name": "Galaxy",
+  "description": "A suite of live, visual monitors: Kubernetes, a home network, an ESXi host.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#03050c",
+  "theme_color": "#03050c",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

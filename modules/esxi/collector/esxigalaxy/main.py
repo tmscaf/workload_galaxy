@@ -3,7 +3,8 @@
 
 """ESXi Galaxy's HTTP app: the shared API (see galaxy_core.webapp) plus what is this module's own.
 
-    GET /api/v1/estate        host-wide totals: capacity, what is allocated, busiest VMs, datastores
+    GET /api/v1/estate        host-wide totals: capacity, what is allocated, busiest VMs, datastores, graphics cards
+    GET /api/v1/plugins       the module's plugins and which are on
 
 The app is made by `create_app()`. Settings come from the environment (ESXIGALAXY_*) and from what
 has been saved through the suite's settings page, which wins. Saving starts a fresh reading with
@@ -18,7 +19,7 @@ from galaxy_core.settings import SettingsError, Store, missing
 from galaxy_core.webapp import Galaxy
 
 from . import __build__, __version__
-from .config import FIELDS, MANIFEST, PREFIX, finish
+from .config import FIELDS, MANIFEST, PREFIX, finish, load_plugins
 from .findings import CATEGORIES
 from .state import EsxiState
 from .vsphere import Vsphere, VsphereError
@@ -64,7 +65,7 @@ class Settings:
         forgot = self.store.update(values or {})
         self.current = finish(self.store.effective())
         if self.galaxy is not None:
-            self.galaxy.replace_state(EsxiState(self.current), mode=self.current.mode)
+            self.galaxy.replace_state(EsxiState(self.current, load_plugins(self.current)), mode=self.current.mode)
         log.info("settings saved (%s); reading again", ", ".join(sorted(values or {})) or "no changes")
         return {"forgot": forgot}
 
@@ -84,10 +85,11 @@ def create_app(settings=None, environ=None):
         return {"categories": [{"id": c, "title": t} for c, t in CATEGORIES],
                 "groups": [{"id": g["name"], "title": g["title"]} for g in graph.get("namespaces", [])],
                 "estate": {"name": (graph.get("estate") or {}).get("name") or s.name or s.host},
-                "notConfigured": missing(FIELDS, s) if s.mode != "sample" else []}
+                "notConfigured": missing(FIELDS, s) if s.mode != "sample" else [],
+                "plugins": galaxy.state.plugins.describe() if galaxy.state.plugins else []}
 
     galaxy = Galaxy(app_id="esxi-galaxy", title="ESXi Galaxy", version=__version__, build=__build__,
-                    state=EsxiState(api.current), web_root=api.current.web_root, mode=api.current.mode, manifest=MANIFEST,
+                    state=EsxiState(api.current, load_plugins(api.current)), web_root=api.current.web_root, mode=api.current.mode, manifest=MANIFEST,
                     meta=meta, calls_sort="bps", triage_extra=lambda full: {"estate": full.get("estate", {})},
                     settings_api=api, settings_token=api.current.settings_token)
     api.galaxy = galaxy
@@ -96,6 +98,10 @@ def create_app(settings=None, environ=None):
     def estate():
         graph = galaxy.graph_or_503()
         return {"generatedAt": graph["generatedAt"], **graph.get("estate", {})}
+
+    @galaxy.app.get("/api/v1/plugins")
+    def plugins_list():
+        return {"plugins": galaxy.state.plugins.describe() if galaxy.state.plugins else []}
 
     return galaxy.mount_ui()
 

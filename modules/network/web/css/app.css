@@ -648,6 +648,11 @@ body.embed .plugin-panel { top: 64px; left: 8px; right: 8px; bottom: 8px; }
   border: 1px solid var(--line); background: #03050f; }
 .wm-map canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .wm-map:fullscreen { height: 100vh; border-radius: 0; border: 0; }
+/* Where the browser has no full screen (a phone), the panel becomes the map and covers the window. */
+body .plugin-panel.wm-filled { top: 0; left: 0; right: 0; bottom: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; z-index: 38; }
+.plugin-panel.wm-filled > :not(.wm-map) { display: none; }
+.plugin-panel.wm-filled .wm-map { height: 100%; border: 0; border-radius: 0; }
+.plugin-panel.wm-filled .wm-tools { top: calc(10px + env(safe-area-inset-top, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)); }
 .wm-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 5px; z-index: 2; }
 .wm-tools .btn { background: rgba(9, 14, 28, 0.82); }
 .wm-note { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); max-width: min(640px, 70%); padding: 9px 14px; border-radius: 10px;

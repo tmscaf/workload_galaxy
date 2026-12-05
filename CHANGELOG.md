@@ -6,7 +6,7 @@ The suite as a whole. Each part keeps its own, with the detail:
 
 ## Unreleased
 
-Suite bar 0.3.0, Network module 0.5.0.
+Suite bar 0.4.0, Network module 0.5.0, ESXi module 0.3.0.
 
 - **A world map for the Network module.** A second plugin places the network's traffic on a map
   of the world: what the firewall turned away, port forwards, where devices are talking to, and
@@ -17,6 +17,23 @@ Suite bar 0.3.0, Network module 0.5.0.
   ranges like any other block, and its sync script has a switch to refuse them. The script on
   the router has to be updated for this. See
   [Blocking a whole country](modules/network/README.md#blocking-a-whole-country).
+- **Graphics cards in the ESXi module.** A card a VM holds is drawn beside the host, and an
+  optional plugin, the module's first, reads how busy it is from inside the VM, along with the
+  models an Ollama server there has loaded. See the
+  [ESXi module's README](modules/esxi/README.md#graphics-cards).
+- **Full screen for the whole suite.** A button in the bar fills the screen with the bar and the
+  module and hides the browser's own bars. Where the browser has no full screen for a page (an
+  iPhone, some browsers on an iPad), the suite can be added to the Home Screen and opens from
+  there as an app of its own, with no browser bars: the page now carries a web app manifest and
+  icons. See the [shell's README](shell/README.md#on-a-phone-or-tablet).
+- **Full screen on phones** for the world map. A module can ask the suite bar for the whole
+  window (a `fill` message from its frame), and the bar steps aside until the module is done.
+- **The documentation is split up.** The suite's README is now a short front page with each
+  module's screenshots; each module's README opens with its own tour, a demo command and a list
+  of contents. How the parts fit together and the roadmap moved to
+  [docs/architecture.md](docs/architecture.md) and [docs/roadmap.md](docs/roadmap.md), and
+  secrets to [docs/deploying.md](docs/deploying.md#secrets). The Network and ESXi modules gained
+  a Docker command for their sample data.
 
 - **Plugins.** A module can carry optional add-ons, each with its own switch and settings in
   Settings. The shared core has the frame; the Network module has the first one, an **ad
