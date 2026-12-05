@@ -137,3 +137,37 @@ export const nebula = () => make('nebula', 256, (g, s) => {
   grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd; g.fillRect(0, 0, s, s);
 });
+
+// A graphics card: a chip with pins down two sides.
+export const chip = () => make('chip', 128, (g, s) => {
+  const r = s / 2, a = s * 0.25;
+  g.strokeStyle = 'rgba(255,255,255,0.9)';
+  g.lineWidth = s * 0.03;
+  for (let i = -1; i <= 1; i++) {
+    for (const dir of [-1, 1]) {
+      g.beginPath(); g.moveTo(r + dir * a, r + i * a * 0.62); g.lineTo(r + dir * (a + s * 0.09), r + i * a * 0.62); g.stroke();
+      g.beginPath(); g.moveTo(r + i * a * 0.62, r + dir * a); g.lineTo(r + i * a * 0.62, r + dir * (a + s * 0.09)); g.stroke();
+    }
+  }
+  g.fillStyle = 'rgba(255,255,255,0.14)';
+  g.fillRect(r - a, r - a, a * 2, a * 2);
+  g.lineWidth = s * 0.04; g.strokeStyle = 'rgba(255,255,255,0.95)';
+  g.strokeRect(r - a, r - a, a * 2, a * 2);
+  g.fillStyle = 'rgba(255,255,255,0.65)';
+  g.fillRect(r - a * 0.42, r - a * 0.42, a * 0.84, a * 0.84);
+});
+
+// How busy something is, as an arc: a faint full ring with the busy share drawn bright, clockwise from the top.
+export const GAUGE_STEPS = 40;
+export const gauge = (step) => make(`gauge${step}`, 128, (g, s) => {
+  const r = s / 2, rad = r * 0.86, top = -Math.PI / 2;
+  g.lineWidth = s * 0.05;
+  g.strokeStyle = 'rgba(255,255,255,0.16)';
+  g.beginPath(); g.arc(r, r, rad, 0, Math.PI * 2); g.stroke();
+  if (step > 0) {
+    g.lineCap = 'round';
+    g.lineWidth = s * 0.07;
+    g.strokeStyle = 'rgba(255,255,255,1)';
+    g.beginPath(); g.arc(r, r, rad, top, top + (step / GAUGE_STEPS) * Math.PI * 2); g.stroke();
+  }
+});

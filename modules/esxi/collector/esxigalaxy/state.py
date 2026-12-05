@@ -9,7 +9,7 @@ import time
 
 from galaxy_core.state import State
 
-from .graph import Builder
+from .graph import Builder, gpu_cards
 from .history import History
 from .vsphere import Vsphere, VsphereError
 
@@ -29,7 +29,13 @@ def _vm_cols(n: dict) -> dict:
             "disk": (v.get("diskReadBps", 0) + v.get("diskWriteBps", 0)) if v.get("on") else -1,
             "snapshots": v.get("snapshotCount", 0), "snapshotBytes": v.get("snapshotBytes", 0),
             "tools": v.get("toolsLabel", ""), "uptime": v.get("uptimeS") if v.get("uptimeS") is not None else -1,
-            "datastores": ", ".join(v.get("datastores", [])), "networks": ", ".join(v.get("networks", []))}
+            "datastores": ", ".join(v.get("datastores", [])), "networks": ", ".join(v.get("networks", [])),
+            "gpu": bool(v.get("gpu"))}
+
+
+def _call_cols(e: dict, _s: dict, _t: dict) -> dict:
+    """A VM's line to its graphics card carries a load, not a data rate."""
+    return {"load": (e.get("gpu") or {}).get("util")} if e["type"] == "gpu" else {}
 
 
 def _search(n: dict) -> dict:
@@ -39,12 +45,13 @@ def _search(n: dict) -> dict:
 
 
 class EsxiState(State):
-    index_options = {"workload_cols": staticmethod(_vm_cols), "search_extra": staticmethod(_search),
+    index_options = {"workload_cols": staticmethod(_vm_cols), "call_cols": staticmethod(_call_cols), "search_extra": staticmethod(_search),
                      "text_fields": ("os", "ip", "datastores", "networks", "tools")}
 
-    def __init__(self, settings):
+    def __init__(self, settings, plugins=None):
         super().__init__()
         self.settings = settings
+        self.plugins = plugins                # galaxy_core.plugins.Plugins, already loaded; None runs without any
         self.refresh_seconds = settings.refresh_seconds
         self.history = History(settings.data_dir)
         self.sample = None
@@ -57,7 +64,13 @@ class EsxiState(State):
         self._snap: dict | None = None
         self._snap_at = 0.0
 
+    def on_start(self) -> None:
+        if self.plugins:
+            self.plugins.start()
+
     def on_stop(self) -> None:
+        if self.plugins:
+            self.plugins.stop()
         self.history.save(force=True)
         if self.client:
             self.client.close()
@@ -85,6 +98,11 @@ class EsxiState(State):
         snap = self._snap or EMPTY
         if error is None:
             self.history.update(snap, now)
+        gpu = self.plugins.get("gpu") if self.plugins else None
+        if gpu:
+            # The plugin reads from inside the VMs that hold a card; tell it which those are right now.
+            held = {x["vm"]["id"]: x["vm"] for c in gpu_cards(snap) for x in c["holders"] if x["vm"]["powerState"] == "poweredOn"}
+            gpu.watch([{"id": v["id"], "name": v["name"], "ips": v["ips"]} for v in held.values()])
         sources = {
             "mode": s.mode,
             "vsphere": {"enabled": bool(self.client or self.sample), "error": error, "host": s.host,
@@ -92,6 +110,7 @@ class EsxiState(State):
                         "hosts": len(snap["hosts"]), "ageS": round(now - self._snap_at, 1) if self._snap_at else None,
                         "product": snap["about"].get("fullName", ""), "warnings": snap.get("warnings", [])},
             "history": {"persistent": bool(self.history.path), "watchedS": self.history.watched_s(now)},
+            "plugins": self.plugins.sources() if self.plugins else {},
         }
-        graph = Builder(s, snap, history=self.history, sources=sources, now=now).build()
+        graph = Builder(s, snap, history=self.history, sources=sources, now=now, plugins=self.plugins).build()
         return graph, error

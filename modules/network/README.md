@@ -1,10 +1,39 @@
 # Network Galaxy
 
-A live map of a home or small-office network: every device, what each one is talking to on the
-internet, what the firewall is turning away, and anything that looks abnormal.
+A live map of a home or small-office network behind a pfSense router: every device, what each
+one is talking to on the internet, what the firewall is turning away, and anything that looks
+abnormal, reported in plain words with what to do about it.
 
-It is a sibling of the [Kubernetes module](../kubernetes): the same 3D front end and the
-same graph format, fed by a pfSense router instead of a Kubernetes cluster.
+![The Galaxy view of a home network](../../docs/screenshots/network-galaxy.png)
+
+It is the Network module of the [Workload Galaxy](../../README.md) suite, and it runs on its
+own: one container, on a machine of yours.
+
+- **It watches; it does not manage the router.** It reads ntopng with a login that has no admin
+  rights and listens to the firewall's log. It never connects to the router to change it.
+- **No cloud.** It runs on your network and no address is sent anywhere to be looked up. The
+  optional plugins download public lists (block lists, a places database) and nothing else.
+- **Blocking is optional and yours to approve.** With a small script on the router, addresses
+  and whole countries can be blocked from the page behind a separate password; the router pulls
+  the list and checks it again itself. Leave the script out and nothing is ever blocked.
+- **Tested on one router:** a Netgate 3100 on pfSense Plus 23.09.1. See
+  [Set up the router](#set-up-the-router-pfsense) before installing anything on yours.
+
+Every screenshot here is the built-in sample network, which you can
+[run without a router](#run-it-without-a-router).
+
+## Contents
+
+- [A look around](#a-look-around) · [Run it without a router](#run-it-without-a-router)
+- [What it reports](#what-it-reports) · [Where the data comes from](#where-the-data-comes-from)
+- [Blocking](#blocking) · [Blocking a whole country](#blocking-a-whole-country)
+- [Defences on the map](#defences-on-the-map)
+- [Plugins](#plugins): [Ad blocker](#ad-blocker) · [World map](#world-map)
+- [VPN connections](#vpn-connections) · [Wi-Fi: where does a connection break?](#wi-fi-where-does-a-connection-break)
+- [Set up the router (pfSense)](#set-up-the-router-pfsense) · [Deploy to Kubernetes](#deploy-to-kubernetes) · [The site file](#the-site-file)
+- [Configuration](#configuration) · [Limits](#limits) · [Layout](#layout)
+
+## A look around
 
 | On the map | Means |
 |---|---|
@@ -14,6 +43,55 @@ same graph format, fed by a pfSense router instead of a Kubernetes cluster.
 | "The internet (inbound)" | What the outside can reach through your port forwards |
 | Triage | Findings in plain words: what was seen, why it matters, what to do |
 | Wi-Fi | Where a connection breaks: latency and loss hop by hop, access points, every Wi-Fi device's signal and drops |
+
+**Triage** reports findings in plain words: a device talking to a known-bad address, unusual
+upload volume, port forwards open to everyone, port scans, repeated blocked lookups, newly
+joined devices.
+
+![Network triage](../../docs/screenshots/network-triage.png)
+
+**Wi-Fi** shows where a connection breaks, and the optional **World map** plugin shows where on
+Earth the traffic comes from and goes to. Each has its own section below:
+[Wi-Fi](#wi-fi-where-does-a-connection-break), [World map](#world-map).
+
+<p>
+  <a href="#wi-fi-where-does-a-connection-break"><img src="../../docs/screenshots/network-wifi.png" width="49%" alt="Wi-Fi: the shared path, access points and per-device signal"></a>
+  <a href="#world-map"><img src="../../docs/screenshots/network-worldmap.png" width="49%" alt="The world map plugin's page"></a>
+</p>
+
+It uses the same 3D front end and graph format as the suite's
+[Kubernetes module](../kubernetes/README.md), fed by a pfSense router instead of a cluster.
+
+## Run it without a router
+
+In Docker, from a clone of the repository:
+
+```bash
+docker build -f modules/network/Dockerfile -t network-galaxy .
+docker run --rm -p 8098:8080 --read-only --tmpfs /tmp \
+  -e NETGALAXY_MODE=sample -e NETGALAXY_SYSLOG_PORT=0 -e NETGALAXY_SINKHOLE_IPS=10.99.0.1 \
+  -e NETGALAXY_ROUTER_IP=10.20.0.1 -e NETGALAXY_LAN_CIDRS=10.20.0.0/24 \
+  -e NETGALAXY_WORLDMAP_ENABLED=true -e NETGALAXY_ADBLOCK_ENABLED=true network-galaxy
+# open http://127.0.0.1:8098/
+```
+
+Or from a Python virtual environment:
+
+```bash
+cd modules/network
+python3 -m venv .venv && .venv/bin/pip install -r collector/requirements.txt pytest
+cd collector
+PYTHONPATH=../../../core/py NETGALAXY_MODE=sample NETGALAXY_SYSLOG_PORT=0 NETGALAXY_SINKHOLE_IPS=10.99.0.1 \
+  NETGALAXY_ROUTER_IP=10.20.0.1 NETGALAXY_LAN_CIDRS=10.20.0.0/24 \
+  ../.venv/bin/uvicorn netgalaxy.main:app --port 8098
+# open http://127.0.0.1:8098/
+```
+
+`sample` mode serves a made-up network (16 devices) with one of each kind of finding. The two
+`_ENABLED` settings in the Docker command turn on the plugins' pages; add them to the second
+command for the same.
+
+Tests: `cd collector && ../.venv/bin/python -m pytest -q ../tests`.
 
 ## What it reports
 
@@ -65,14 +143,69 @@ DNS servers in `NETGALAXY_BLOCK_PROTECT` and `/root/netgalaxy/protect`, and more
 The app holds no router credentials, so the most a compromised app can do is add internet
 addresses to that one list.
 
+### Blocking a whole country
+
+On the world map (the [World map](#world-map) plugin), click a country and choose **Block all of
+...**. The panel says how much that covers before anything is blocked, and which of your devices
+are talking to that country right now.
+
+```
+you block a country (reason, 1 day / 7 days / 30 days / permanent)
+  -> the app keeps one entry, "country:CN"
+  -> for the router it becomes every IPv4 range registered in that country (about 8,000 for China),
+     from DB-IP's free country list, which the app fetches once a month and keeps in its data folder;
+     protected addresses are cut out of the ranges that hold them
+  -> the router's sync script asks for countries, checks each range again, and loads them into the
+     same table, after the addresses
+  -> the country is drawn struck out on the map with a red border that pulses (a small country gets
+     a ring round it as well), and shows "on the router since ..." once loaded
+```
+
+A country block stops traffic **in both directions for every device**: sites and services hosted
+there stop working, and so does anything one of your devices needs from there. It is IPv4 only,
+like the rest of the list. A country is where an address is registered, so a service that is run
+from one country on addresses registered in another is not caught, and the other way round.
+
+What keeps it in bounds:
+
+- The app refuses the country your own connection is in (the country of the site details'
+  `publicAddress`, else of the ISP gateway), more than 25 countries, and more than 120,000 ranges
+  in all. The United States alone is about 156,000.
+- The router's script loads a country's ranges only while `ALLOW_COUNTRIES` at its top is `true`.
+  Set it to `false` and that router never loads anything wider than a /24, whatever the app sends.
+- On the router each range is checked like any other line, may be no wider than a /8, and may
+  not touch your networks, the router's addresses and gateways, `/root/netgalaxy/protect`, or any
+  private or reserved range. At most 150,000.
+- A router still running the older script is handed the addresses alone, as before. The country
+  is kept and the page says the script has to be updated.
+- While the monthly list cannot be read, the router is told to keep the list it has; it is never
+  handed one with a country missing.
+- Before it loads a list with countries in it, the router's script checks that the firewall's
+  tables have room for it **twice over**, counting what every other table holds: pf keeps two
+  copies of each table while it reloads its rules, and a list that only just fits can stop the
+  next reload. Short of room, nothing is changed.
+- If the firewall cannot load the list, or there is not that room (*System > Advanced > Firewall &
+  NAT > Firewall Maximum Table Entries*), what was loaded before stays, and the page says so.
+
 The pfBlockerNG list `NetGalaxy` (Deny Both, local feed `/var/db/pfblockerng/netgalaxy.txt`) keeps
 the table across filter reloads and reboots. Its feed always contains `192.0.2.1`, a documentation
 address, because pfBlockerNG removes a list's rules while the list is empty.
 
-Router setup (once): copy `deploy/router/netgalaxy-sync.php` to `/root/netgalaxy/`, put the list's
+Router setup (once, and again when the script changes, as it did for country blocks in 0.5.0):
+copy `deploy/router/netgalaxy-sync.php` to `/root/netgalaxy/`, put the list's
 URL in `/root/netgalaxy/url` and the token in `/root/netgalaxy/token` (mode 600), add the pfBlockerNG
 list above, and add a cron entry `* * * * * root /usr/local/bin/php -q /root/netgalaxy/netgalaxy-sync.php`.
 App setup: Secret `network-galaxy-actions` with `admin-password` and `blocklist-token`.
+
+> **Tested on one router only.** The sync script has run on a single **Netgate 3100** (32-bit ARM,
+> 2 GB of memory) with **pfSense Plus 23.09.1** (PHP 8.2) and pfBlockerNG, and nowhere else: not on
+> other Netgate models, not on pfSense CE, not on other versions. It runs as root every minute and
+> changes what the firewall blocks. Read it before you install it, keep a copy of the script it
+> replaces, and install it at your own discretion and risk. Country blocks load thousands of
+> ranges into the firewall; on a router with little memory, or if you are in any doubt, set
+> `ALLOW_COUNTRIES` to `false` at the top of the script, and the router then never loads anything
+> wider than a /24. Nothing in this module is needed for the router to keep working: delete the
+> cron entry and the script, and it is as it was.
 
 ## Defences on the map
 
@@ -159,6 +292,67 @@ reach a device that looks names up somewhere else over an encrypted connection. 
 router when it next fetches, not at once. Which names each device asked for is not shown; the
 page counts connections to the block page, as the rest of the module does.
 
+### World map
+
+Shows where on Earth the other end of your network's traffic is: a map of the world with a line
+between home and each place, moving the way the traffic goes.
+
+![The world map plugin's page](../../docs/screenshots/network-worldmap.png)
+
+Five kinds of traffic, each a layer you can switch off:
+
+| Layer | What it is | Read from |
+|---|---|---|
+| Turned away by the firewall | Connection attempts from the internet that the firewall blocked | The router's firewall log |
+| Coming in through your port forwards | Who on the internet is connected to something you have opened | ntopng's connections |
+| Where your devices are talking to | The internet services your devices are using, by data rate | ntopng's connections |
+| Stopped on the way out | What the firewall refused to let a device send | The firewall log |
+| VPN connections and knocks | Where VPN connections come from, failed logins, and packets sent to the VPN port without your key | The VPN status report and log |
+
+The two firewall layers can look back 15 minutes, an hour or 24 hours; the others are what is
+happening now. Countries are shaded by how much they have on the layers that are showing. Click a
+place for its addresses, who each belongs to, the ports it knocked on or the device using it, and
+a Block button where blocking makes sense. Click a country for its totals, and to
+[block it as a whole](#blocking-a-whole-country). The wheel zooms, a
+drag moves the map, and *Full screen* fills the screen with it. On a phone, where the browser
+usually has no full screen for a page (Safari on an iPhone), the button lays the map over the
+whole window instead, and the suite bar steps aside for as long; turn the phone on its side for
+the widest map. The browser's own bars stay, as only the browser can hide those.
+
+The plugin collects nothing new: it places what the module already reads. The firewall's day of
+history is kept in memory, in five-minute steps, and starts again when the module restarts.
+
+**Where the places come from.** Each address is looked up in a database kept in the module's data
+folder. No address is sent anywhere to be looked up. The one thing fetched from the internet is
+the database itself: by default [DB-IP](https://db-ip.com)'s free "lite" databases, under their
+licence (CC BY 4.0), which the page credits. A new edition is fetched once a month, and a
+download that fails keeps the copy already in use. Nothing is bundled.
+
+**Turn it on.** Settings > Network > *Plugin: World map*:
+
+| Setting | Variable | Meaning |
+|---|---|---|
+| Turn on the world map | `NETGALAXY_WORLDMAP_ENABLED` | Off by default |
+| Where home is | `NETGALAXY_WORLDMAP_HOME` | A latitude and a longitude, e.g. `51.5, -0.12`. Empty: placed from your public internet address (the site details' `publicAddress`, else the address the internet has been knocking on) |
+| Detail | `NETGALAXY_WORLDMAP_DETAIL` | `city` (default): each address in its city, a 60 MB download each month, about 125 MB in the data folder. `country`: the country only, a 4 MB download |
+| Your own places database | `NETGALAXY_WORLDMAP_DATABASE` | The file path or web address of another database in MMDB format, such as MaxMind's GeoLite2-City. Empty: DB-IP's |
+
+It needs the data folder to be writable and the module to be able to reach `download.db-ip.com`.
+With city detail, leave about 300 MB free in the data folder: a new edition is written beside the
+old one, and where there is no room for both the old one is removed first. The Kubernetes base's
+200 MB volume is enough for that.
+
+Triage says when a database could not be fetched or refreshed, and when *Where home is* cannot be
+read.
+
+**Limits.** A place is where an address is registered: usually right to the city for a home line,
+and often only the data centre, or the company's head office, for anything hosted. An address
+behind a VPN service or a content network shows where that service's server is, not where the
+person is. Only the busiest 300 places per layer are drawn; the rest are counted. Connections are
+the busiest ones the module reads from ntopng each refresh, not every one. The outline of the
+world is [Natural Earth](https://www.naturalearthdata.com)'s, at 1:110m, which is too coarse to
+show the smallest countries; their places are still drawn.
+
 ## VPN connections
 
 The **VPN** tab lists who is connected to the router's OpenVPN server right now (user, device, where
@@ -180,6 +374,8 @@ network so tunnel addresses are drawn as VPN sessions, not as devices. Sessions 
 events are kept in `vpn.json` in the data folder.
 
 ## Wi-Fi: where does a connection break?
+
+![Wi-Fi: the shared path, access points and per-device signal](../../docs/screenshots/network-wifi.png)
 
 A Wi-Fi device reaches the internet over a chain, and each link fails in its own way:
 
@@ -222,21 +418,11 @@ Setup: `NETGALAXY_UNIFI_URL` plus the login (on Kubernetes: the Secret `network-
 and `NETGALAXY_ISP_GATEWAY` for the first hop beyond the router. On Kubernetes the pod needs the
 sysctl `net.ipv4.ping_group_range` (it is in `deploy/k8s`); no capability or root is needed.
 
-## Run it without a router
-
-```bash
-python3 -m venv .venv && .venv/bin/pip install -r collector/requirements.txt pytest
-cd collector
-PYTHONPATH=../../../core/py NETGALAXY_MODE=sample NETGALAXY_SYSLOG_PORT=0 NETGALAXY_SINKHOLE_IPS=10.99.0.1 \
-  NETGALAXY_ROUTER_IP=10.20.0.1 NETGALAXY_LAN_CIDRS=10.20.0.0/24 \
-  ../.venv/bin/uvicorn netgalaxy.main:app --port 8098
-# open http://127.0.0.1:8098/
-```
-
-`sample` mode serves a made-up network (16 devices) with one of each kind of finding.
-Tests: `cd collector && ../.venv/bin/python -m pytest -q ../tests`.
-
 ## Set up the router (pfSense)
+
+All of this has been run against one router, a Netgate 3100 on pfSense Plus 23.09.1; see the
+note under [Blocking a whole country](#blocking-a-whole-country) before installing the script
+that blocking needs.
 
 1. **ntopng** (Diagnostics > ntopng Settings): enabled on the LAN interface.
 2. **A read-only ntopng user** for this app: in ntopng, Settings > Users > add a user with the
@@ -255,7 +441,7 @@ tools/deploy-k3s.sh network        # from the repository root
 
 For a k3s cluster without a registry: the tool builds the image for amd64, ships it to the node,
 creates the namespace `network-galaxy` on first use, writes the module's Secrets from the
-cluster's private secrets file (see [Secrets](../../README.md#secrets); nothing secret is passed
+cluster's private secrets file (see [Secrets](../../docs/deploying.md#secrets); nothing secret is passed
 to the tool), and applies your overlay. The overlay and the cluster it goes to are kept outside
 the repository; see [docs/deploying.md](../../docs/deploying.md).
 
@@ -351,8 +537,9 @@ collector/netgalaxy/   ntopng.py (client), syslog.py (receiver + parsers), devic
                        pinger.py (latency and loss), unifi.py (controller client), wifi.py (where a connection breaks),
                        state.py (refresh loop), main.py (API), sample.py (sample network),
                        scale.py + graphops.py (shared with the Kubernetes module),
-                       plugins/ (optional add-ons: adblock.py)
-web/                   the front end (Three.js, no build step); js/plugins/ holds each plugin's page
+                       plugins/ (optional add-ons: adblock.py, worldmap.py)
+web/                   the front end (Three.js, no build step); js/plugins/ holds each plugin's page,
+                       data/ the outline of the world the world map draws
 deploy/k8s (the kustomize base), deploy/router (pfSense sync script)
 tests/
 ```

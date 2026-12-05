@@ -13,8 +13,9 @@
     GET /api/v1/network       network-wide totals: traffic, busiest devices and services, firewall activity
     GET /api/v1/search        find a device or service by name, address, MAC or manufacturer
     GET /api/v1/blocks        what you have blocked, and whether the router has applied it
-    POST /api/v1/blocks       block an address or range           (needs a session)
+    POST /api/v1/blocks       block an address, a range, or a whole country ("country:CN")   (needs a session)
     DELETE /api/v1/blocks/x   unblock it                          (needs a session)
+    GET /api/v1/blocks/country/XX   what blocking that country would mean: how many address ranges, and whether it is yours
     POST /api/v1/login|logout, GET /api/v1/session
     GET /api/v1/blocklist     the list the router's sync script pulls (token + router address only)
     GET /api/v1/vpn           who is connected to the VPN, recent connects/disconnects/failed logins
@@ -54,7 +55,7 @@ from galaxy_core import settingsapi
 
 from . import __build__, __version__
 from .auth import ACTION_HEADER, COOKIE, SESSION_SECONDS, Auth
-from .blocks import BlockError
+from .blocks import BlockError, country_code
 from .config import load_settings
 from .fields import FIELDS, MANIFEST, PREFIX
 from .devices import GROUPS
@@ -74,7 +75,12 @@ log = logging.getLogger("netgalaxy")
 plugins = PLUGINS.load(SimpleNamespace(
     mode=settings.mode, data_dir=settings.data_dir, router_configured=bool(settings.blocklist_token),
     counts_blocked=bool(settings.sinkhole_ips), graph=lambda: state.current(),
-    router_only=lambda request, token: _router_only(request, token)))
+    router_only=lambda request, token: _router_only(request, token),
+    # What the module has already read, for a plugin that shows it another way.
+    events=lambda: state.events, flows=lambda: (state.snapshot() or {}).get("flows", []), vpn=lambda: state.vpn.snapshot(),
+    net=SimpleNamespace(is_lan=settings.is_lan, is_vpn=settings.is_vpn, wan_interfaces=settings.wan_interfaces,
+                        blocklist_trackers=settings.blocklist_trackers, sinkhole_ips=settings.sinkhole_ips,
+                        public_address=settings.site.get("publicAddress", ""))))
 state = NetState(settings, plugins)
 auth = Auth(settings.admin_password)
 STARTED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -295,11 +301,17 @@ async def add_block(request: Request):
     if not targets:
         raise HTTPException(400, detail="nothing to block")
     added, errors = [], []
+
+    def block(t: str) -> dict:
+        cc = country_code(t)
+        if cc:                              # reading a country's ranges can take a few seconds the first time
+            return state.blocks.add_country(cc, reason=str(body.get("reason") or ""), by=who,
+                                            expires=str(body.get("expires") or "7d"), home=state.home_country())
+        return state.blocks.add(t, reason=str(body.get("reason") or ""), by=who, expires=str(body.get("expires") or "7d"),
+                                finding=str(body.get("finding") or ""), label=str(body.get("label") or ""))
     for t in targets[:16]:
         try:
-            added.append(state.blocks.add(str(t), reason=str(body.get("reason") or ""), by=who,
-                                          expires=str(body.get("expires") or "7d"), finding=str(body.get("finding") or ""),
-                                          label=str(body.get("label") or "")))
+            added.append(await _in_thread(block, str(t)))
         except BlockError as err:
             errors.append({"target": t, "error": str(err)})
     if added:
@@ -308,6 +320,16 @@ async def add_block(request: Request):
     if errors and not added:
         raise HTTPException(400, detail="; ".join(e["error"] for e in errors))
     return {"added": added, "errors": errors, **state.blocks.snapshot()}
+
+
+@app.get("/api/v1/blocks/country/{cc}")
+async def country_preview(cc: str):
+    """What blocking a whole country would mean. Read-only; nothing is blocked by asking."""
+    try:
+        code = country_code("country:" + cc)
+    except BlockError as err:
+        raise HTTPException(400, detail=str(err)) from err
+    return await _in_thread(lambda: state.blocks.describe_country(code, state.home_country()))
 
 
 @app.delete("/api/v1/blocks/{target:path}")
@@ -323,11 +345,18 @@ def remove_block(target: str, request: Request):
 
 
 @app.get("/api/v1/blocklist", include_in_schema=False)
-def blocklist(request: Request, token: str = "", have: str = "", rejected: int | None = None):
-    """The list the router's sync script pulls: one address or range per line."""
+def blocklist(request: Request, token: str = "", have: str = "", rejected: int | None = None, saw: str = "",
+              countries: int = 0, skipped: int | None = None, failed: int = 0):
+    """The list the router's sync script pulls: one address or range per line. A script that says it takes whole
+    countries (countries=1) also gets each blocked country's ranges, under a "# country XX" line."""
     sender = _router_only(request, token)
-    state.blocks.router_fetch(have=have or None, rejected=rejected, sender=sender)
-    body, digest = state.blocks.text()
+    state.blocks.router_fetch(have=have or None, rejected=rejected, sender=sender, saw=saw or None, countries=bool(countries),
+                              skipped=skipped, failed=bool(failed))
+    try:
+        body, digest = state.blocks.text(countries=bool(countries))
+    except BlockError as err:
+        # A country's ranges are not to hand (the monthly list is still being fetched): the router keeps what it has.
+        raise HTTPException(503, detail=str(err), headers={"Retry-After": "120"}) from err
     return PlainTextResponse(body, headers={"X-Blocklist-Hash": digest, "Cache-Control": "no-store"})
 
 

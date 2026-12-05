@@ -28,7 +28,7 @@ function showSettings(on, id) {
   $('settingsButton').setAttribute('aria-pressed', String(on));
   settingsEl.hidden = !on;
   if (on) {
-    frame.hidden = true;
+    frame.hidden = true; document.body.classList.remove('fill');
     notice.hidden = true;
     const target = id || state.selected;
     history.replaceState(null, '', `#settings${target ? '/' + target : ''}`);
@@ -111,7 +111,7 @@ function render() {
 
   // The stage: the module's own page, or why there is nothing to show.
   if (!state.loaded) return;
-  if (state.settings) { frame.hidden = true; notice.hidden = true; return; }
+  if (state.settings) { frame.hidden = true; document.body.classList.remove('fill'); notice.hidden = true; return; }
   if (!state.modules.length) {
     showNotice('No modules are set up', 'Tell the shell where each module runs, as id=URL pairs in the order they should be listed:',
       { code: 'GALAXY_MODULES=kubernetes=http://host:8090,network=http://host:8091,esxi=http://host:8092' });
@@ -130,7 +130,7 @@ function render() {
 }
 
 function showNotice(title, text, { code = null, button: label = null, run = null } = {}) {
-  frame.hidden = true;
+  frame.hidden = true; document.body.classList.remove('fill');
   state.shown = null;
   frame.removeAttribute('src');
   notice.hidden = false;
@@ -196,6 +196,47 @@ menu.addEventListener('keydown', (ev) => {
   }
 });
 document.addEventListener('click', (ev) => { if (!menu.hidden && !menu.contains(ev.target)) openMenu(false); });
+// Full screen: the whole suite, bar and module, with the browser's own bars out of the way. Browsers on iPhones and
+// iPads often have no full screen for a page; there the way is the Home Screen, where the suite opens as an app of its
+// own, and the button says so. Opened that way there are no browser bars to hide, and the button is not shown.
+const fullButton = $('fullButton'), hint = $('barHint'), root = document.documentElement;
+const fullElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+const asApp = () => navigator.standalone === true || ['standalone', 'fullscreen'].some((m) => window.matchMedia?.(`(display-mode: ${m})`).matches);
+const HOME_SCREEN = `<b>This browser cannot fill the screen with a page.</b><br>To use Workload Galaxy without the browser's bars, add it to
+  your Home Screen: tap the <b>Share</b> button, then <b>Add to Home Screen</b>, and open it from the new icon. If your browser's
+  share menu does not offer that, do it once from Safari.`;
+function showHint(html) {
+  hint.innerHTML = html;
+  hint.hidden = false;
+  clearTimeout(showHint.timer);
+  showHint.timer = setTimeout(() => { hint.hidden = true; }, 20000);
+}
+function syncFull() {
+  const on = !!fullElement();
+  fullButton.setAttribute('aria-pressed', String(on));
+  fullButton.title = on ? 'Leave full screen' : "Fill the screen: hide the browser's bars";
+  fullButton.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen');
+}
+fullButton.hidden = asApp();
+fullButton.addEventListener('click', async () => {
+  hint.hidden = true;
+  if (fullElement()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+  const ask = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (ask && (document.fullscreenEnabled || document.webkitFullscreenEnabled)) {
+    try { await ask.call(root); return; } catch { /* refused: say what does work */ }
+  }
+  showHint(HOME_SCREEN);
+});
+hint.addEventListener('click', () => { hint.hidden = true; });
+for (const name of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(name, syncFull);
+
+// A module can ask for the whole window, for a map on a phone whose browser has no full screen of its own: the bar
+// steps aside until the module says it is done, or another page is loaded in the frame. Only the frame is listened to.
+window.addEventListener('message', (ev) => {
+  if (ev.source !== frame.contentWindow || !ev.data || ev.data.type !== 'fill') return;
+  document.body.classList.toggle('fill', ev.data.on === true);
+});
+frame.addEventListener('load', () => document.body.classList.remove('fill'));
 // A click inside the module's frame never reaches this page: close the menu when the frame takes focus.
 window.addEventListener('blur', () => { if (!menu.hidden) openMenu(false); });
 window.addEventListener('hashchange', () => {

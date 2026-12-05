@@ -12,9 +12,11 @@
     external, scope storage  a datastore
     external, scope lan      a port group (a virtual network VMs plug into); its details are under node["pg"]
     external, scope uplink   a physical network card carrying a virtual switch's traffic out of the host
+    external, scope gpu      a graphics card in the host that a VM holds; its details are under node["gpu"]
     "attached" edge          a VM's network adapter on a port group; flow = the VM's network rate
     "stores" edge            a VM's disks on a datastore; flow = the VM's disk rate
     "uplink" edge            a port group leaving the host through a physical card
+    "gpu" edge               a VM holding a graphics card; its brightness is how busy the card is, when that is known
 
 A powered-off VM stays on the map, dimmed, with its disks: it still holds space.
 """
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import fnmatch
 import math
+import re
 
 from galaxy_core import nodes as N
 from galaxy_core.graphops import summarize
@@ -55,9 +58,46 @@ def pct(x: float | None) -> str:
     return "–" if x is None else f"{x * 100:.0f}%"
 
 
+GPU_MODES = {"passthrough": "handed whole to one VM (passthrough)", "shared": "shared between VMs (vGPU)",
+             "host": "the host's own console"}
+
+
+def card_name(name: str) -> str:
+    """The name people know a card by: the host reports "GA106 [GeForce RTX 3060]"."""
+    m = re.search(r"\[(.+?)\]", name or "")
+    return (m.group(1) if m else name or "").strip() or "Graphics card"
+
+
+def gpu_cards(snap: dict) -> list[dict]:
+    """Every graphics card in the host, with the VMs that hold it (running or not).
+
+    A card handed whole to a VM shows up twice: in the host's list of cards, and as PCI devices in
+    the VM's own hardware, one per function of the card (the card, its sound output, ...)."""
+    out = []
+    for h in snap.get("hosts") or []:
+        for g in h.get("gpus") or []:
+            slot = g["pciId"].rsplit(".", 1)[0] + "."
+            holders = []
+            for v in snap.get("vms") or []:
+                if (v.get("hostId") or h["id"]) != h["id"]:
+                    continue
+                mine = [x for x in v.get("passthrough") or [] if g["pciId"] and x["id"].startswith(slot)]
+                direct = any(x["id"] == g["pciId"] for x in mine)
+                if direct or v["id"] in g["vms"]:
+                    holders.append({"vm": v, "direct": direct, "functions": len(mine) if direct else 0})
+            mode = ("passthrough" if any(x["direct"] for x in holders) or g["type"] == "direct" else
+                    "shared" if g["type"] in ("shared", "sharedDirect") and holders else "host")
+            out.append({**g, "hostId": h["id"], "short": card_name(g["name"]), "mode": mode, "holders": holders,
+                        "drawn": bool(holders) or mode != "host" or g["passthruEnabled"]})
+    return out
+
+
 class Builder:
-    def __init__(self, settings, snap: dict, *, history, sources: dict, now: float):
+    def __init__(self, settings, snap: dict, *, history, sources: dict, now: float, plugins=None):
         self.s, self.snap, self.history, self.sources, self.now = settings, snap, history, sources, now
+        self.plugins = plugins                   # the module's plugins that are on; they add readings and findings
+        self.cards: list[dict] = []              # every graphics card, drawn or not
+        self.gpu_of: dict[str, list[dict]] = {}  # VM moid -> the cards it holds
         self.nodes: dict[str, dict] = {}
         self.edges: dict[str, dict] = {}
         self.findings = N.Findings(self.nodes, self.edges, PATTERN_LABELS)
@@ -73,6 +113,7 @@ class Builder:
         self._hosts()
         self._datastores()
         self._networks()
+        self._gpus()
         self._vms()
         Checks(self).run()
         N.score(list(self.nodes.values()) + list(self.edges.values()))
@@ -189,6 +230,63 @@ class Builder:
                          "vmkIp": k["ip"] if k else "", "vms": 0, "bytesPerSec": 0.0},
                     addresses=[k["ip"]] if k and k["ip"] else [])
 
+    # ------------------------------------------------------------------ graphics cards
+    def _gpus(self) -> None:
+        self.cards = gpu_cards(self.snap)
+        seen: dict[str, int] = {}
+        for c in self.cards:
+            if not c["drawn"]:
+                continue
+            seen[c["short"]] = seen.get(c["short"], 0) + 1
+            name = c["short"] if seen[c["short"]] == 1 else f"{c['short']} #{seen[c['short']]}"
+            nid = f"ext:gpu:{slug(c['pciId'] or name)}"
+            c["nodeId"], c["label"] = nid, name
+            for i, hold in enumerate(c["holders"]):
+                self.gpu_of.setdefault(hold["vm"]["id"], []).append({"card": c, "functions": hold["functions"]})
+            names = [x["vm"]["name"] for x in c["holders"]]
+            self.nodes[nid] = N.external(
+                nid, name, "Graphics card", scope="gpu",
+                why=f"{GPU_MODES[c['mode']]}" + (f" · {', '.join(names)}" if names else " · no VM has it"),
+                gpu={"pciId": c["pciId"], "vendor": c["vendor"], "model": c["name"], "mode": c["mode"], "modeText": GPU_MODES[c["mode"]],
+                     "hostId": self.host_id.get(c["hostId"], ""), "memBytes": c["memBytes"], "passthruEnabled": c["passthruEnabled"],
+                     "vms": [], "live": None, "source": None})
+
+    def _vm_cards(self, nid: str, v: dict, on: bool, pods: list[dict]) -> dict | None:
+        """Tie a VM to the cards it holds: a part under it, a line to each card, and what is known from inside it."""
+        held = self.gpu_of.get(v["id"]) or []
+        if not held:
+            return None
+        plugin = self.plugins.get("gpu") if self.plugins else None
+        reading = plugin.reading(v["id"], self.now) if plugin and on else None
+        for i, h in enumerate(held):
+            c = h["card"]
+            node = self.nodes[c["nodeId"]]
+            g = node["gpu"]
+            g["vms"].append({"id": nid, "name": v["name"], "on": on})
+            live = reading["cards"][i] if reading and i < len(reading["cards"]) else None
+            if on:
+                g["live"] = live
+                g["source"] = {k: reading[k] for k in ("address", "waiting", "metrics")} if reading else None
+            util = live.get("util") if live else None
+            what = "passed through" if c["mode"] == "passthrough" else "shared (vGPU)"
+            pods.append(N.pod(f"Graphics card · {c['label']}", c["nodeId"], age=0, part="gpu", summary=what))
+            details = [what + (f" · {h['functions']} PCI functions" if h["functions"] > 1 else "")]
+            if live and live.get("memUsed") is not None:
+                details.append(f"{gb(live['memUsed'])}" + (f" of {gb(live['memTotal'])}" if live.get("memTotal") else "") + " video memory in use")
+            if live and (live.get("tempC") is not None or live.get("powerW") is not None):
+                details.append(" · ".join(x for x in (f"{live['tempC']:.0f} °C" if live.get("tempC") is not None else "",
+                                                     f"{live['powerW']:.0f} W" if live.get("powerW") is not None else "") if x))
+            e = N.edge(nid, c["nodeId"], "gpu", observed=on, connections=max(1, h["functions"]), details=details,
+                       net={"rateText": f"{util * 100:.0f}% busy" if util is not None else "", "apps": [], "names": []},
+                       gpu={"util": util})
+            # No bytes move over this line: how bright it is drawn is how busy the card is.
+            e["traffic"].update(level=round(util, 3) if util else 0.0, idle=not util or util < 0.02)
+            self.edges[e["id"]] = e
+        if not reading:
+            return {"cards": [h["card"]["nodeId"] for h in held], "address": "", "models": [], "ollama": None}
+        return {"cards": [h["card"]["nodeId"] for h in held], "address": reading["address"], "models": reading["models"],
+                "ollama": reading["ollama"]}
+
     # ------------------------------------------------------------------ virtual machines
     def _vms(self) -> None:
         host_mhz = {h["id"]: h["cpuMhz"] or 1 for h in self.snap["hosts"]}
@@ -255,6 +353,7 @@ class Builder:
                 if ds:
                     pods.append(N.pod(f"{d['label']} · {gb(d['capacity'], 0)}", ds, age=0, part="disk",
                                       summary=("thin" if d["thin"] else "thick") + f" on {d['datastore']}"))
+            vm["gpu"] = self._vm_cards(nid, v, on, pods)
             self.nodes[nid] = N.workload(
                 nid, v["name"], group, "Template" if v["template"] else "Virtual machine", pods=pods, running=on,
                 age=int(v["uptimeS"] or 0), cpu_ratio=round(cpu_pct, 3) if on else None,
@@ -317,7 +416,8 @@ class Builder:
         findings = self.findings.sorted()
         nodes, edges = list(self.nodes.values()), list(self.edges.values())
         for e in edges:
-            e["net"]["rateText"] = _rate(e["traffic"]["bytesPerSec"], disk=e["type"] == "stores")
+            if e["type"] != "gpu":
+                e["net"]["rateText"] = _rate(e["traffic"]["bytesPerSec"], disk=e["type"] == "stores")
         vms = [n for n in nodes if n["kind"] == "workload"]
         on = [n for n in vms if n["vm"]["on"]]
         hosts = [n for n in nodes if n["kind"] == "host"]
@@ -330,13 +430,31 @@ class Builder:
                     "cpuMhz": sum(m["vm"]["cpuMhz"] for m in live), "memActiveMB": sum(m["vm"]["memActiveMB"] for m in live)}
 
         namespaces = N.group_rows(nodes, findings, self._group_list(), extra)
-        busiest = sorted((e for e in edges if e["type"] != "uplink"), key=lambda e: -e["traffic"]["bytesPerSec"])[:8]
+        busiest = sorted((e for e in edges if e["type"] not in ("uplink", "gpu")), key=lambda e: -e["traffic"]["bytesPerSec"])[:8]
         paths = [{"nodes": [e["source"], e["target"]], "edges": [e["id"]], "score": e["traffic"]["level"], "latencyMs": None,
                   "measuredHops": 0, "hops": 1, "bytesPerSec": e["traffic"]["bytesPerSec"], "rateText": e["net"]["rateText"],
                   "name": f"{self.nodes[e['source']]['name']} → {self.nodes[e['target']]['name']}"}
                  for e in busiest if e["traffic"]["bytesPerSec"] > 0]
         h = hosts[0]["esx"] if hosts else {}
         cap = sum(d["ds"]["capacity"] for d in dss)
+        # Every card, for the host's own page; the ones a VM holds are also on the map.
+        for x in hosts:
+            x["esx"]["gpus"] = [{"id": c.get("nodeId", ""), "name": c.get("label") or c["short"], "model": c["name"], "vendor": c["vendor"],
+                                 "mode": c["mode"], "modeText": GPU_MODES[c["mode"]], "vms": [o["vm"]["name"] for o in c["holders"]]}
+                                for c in self.cards if self.host_id.get(c["hostId"]) == x["id"]]
+        gpus = []
+        for n in nodes:
+            g = n.get("gpu") if n["kind"] == "external" else None
+            if not g:
+                continue
+            live = g["live"] or {}
+            holder = next((v for v in g["vms"] if v["on"]), g["vms"][0] if g["vms"] else None)
+            held = (self.nodes.get(holder["id"], {}).get("vm", {}).get("gpu") or {}) if holder else {}
+            gpus.append({"id": n["id"], "name": n["name"], "mode": g["mode"], "vm": holder["name"] if holder else "",
+                         "vmId": holder["id"] if holder else "", "on": bool(holder and holder["on"]), "read": bool(g["live"]),
+                         "util": live.get("util"), "utilPeak": live.get("utilPeak"), "memUsed": live.get("memUsed"),
+                         "memTotal": live.get("memTotal"), "tempC": live.get("tempC"), "powerW": live.get("powerW"),
+                         "models": len(held.get("models") or [])})
         top = lambda key, k=6: [{"id": n["id"], "name": n["name"], "value": n["vm"][key]} for n in    # noqa: E731
                                 sorted(on, key=lambda n: -(n["vm"][key] or 0))[:k] if n["vm"][key]]
         estate = {
@@ -364,6 +482,7 @@ class Builder:
             "datastores": [{"id": d["id"], "name": d["name"], **{k: d["ds"][k] for k in ("capacity", "used", "free", "usedRatio",
                                                                                          "provisionedRatio")}} for d in dss],
             "watchedS": self.history.watched_s(self.now) if self.history else 0,
+            "gpus": gpus,
         }
         ready = sum(1 for x in hosts if x["ready"])
         graph = {

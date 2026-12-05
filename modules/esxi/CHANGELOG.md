@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0
+
+- **Graphics cards on the map.** A card a VM holds (passthrough or vGPU) is drawn beside the
+  host, with a line from the VM and the card among the VM's parts in Strata. The host's page
+  lists every card. Read from the host with the same read-only account; nothing to set up.
+- **Plugin: Graphics card readings** (off until switched on in Settings). Reads how busy each
+  card is from inside the VM that holds it: a metrics exporter (nvidia_gpu_exporter or NVIDIA's
+  DCGM exporter) for load, video memory, temperature, power and fan, and an Ollama server for
+  the models it has loaded. The card's ring becomes a gauge, the line from its VM brightens
+  with the load, and the card's page charts the last ten minutes.
+- **New findings:** video memory nearly full, a card running hot, a model running partly on the
+  CPU because it did not fit on the card, a card held by a powered-off VM, and a card set
+  aside for passthrough that no VM uses.
+- `GET /api/v1/plugins` lists the module's plugins and which are on; `/api/v1/estate` gained
+  `gpus`.
+- The sample host gained a VM with a graphics card (16 VMs).
+
 ## 0.2.0
 
 - **Settings from the suite.** The host, account, display name, VM groups and thresholds can be

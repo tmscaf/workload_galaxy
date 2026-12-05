@@ -15,7 +15,7 @@ const C = {
   entry: new THREE.Color('#5ff1d9'), external: new THREE.Color('#93a9ff'), clients: new THREE.Color('#cfe9ff'),
   // What the far end of an attachment is: a port group, a datastore, a physical network card.
   lan: new THREE.Color('#5ee6a8'), internet: new THREE.Color('#ffd75e'), clusterExt: new THREE.Color('#9fdcff'),
-  storage: new THREE.Color('#ff9f6b'),
+  storage: new THREE.Color('#ff9f6b'), gpu: new THREE.Color('#b8f044'),
   podOk: new THREE.Color('#8f7dff'), hostOk: new THREE.Color('#c6fff0'), idle: new THREE.Color('#58627e'),
   up: new THREE.Color('#34e3b0'), down: new THREE.Color('#b18cff'),
 };
@@ -24,7 +24,7 @@ export const LAYERS = [
   { key: 'users', label: 'Networks', color: '#5ee6a8' },
   { key: 'services', label: 'Virtual machines', color: '#4f7dff' },
   { key: 'pods', label: 'Running slots & disks', color: '#8b5cf6' },
-  { key: 'hosts', label: 'Host & datastores', color: '#19c9a0' },
+  { key: 'hosts', label: 'Host, cards & datastores', color: '#19c9a0' },
 ];
 const HOST_W = 18, HOST_H = 7, HOST_D = 11;
 const SEG = 28;            // line segments per edge curve
@@ -32,7 +32,9 @@ const TAIL = 4;            // points per comet (head + tail)
 const DROP_SEG = 10;
 
 const VIEWS = ['galaxy', 'strata'];
-const scopeColor = (scope) => (scope === 'lan' ? C.lan : scope === 'storage' ? C.storage : C.internet);
+const scopeColor = (scope) => (scope === 'lan' ? C.lan : scope === 'storage' ? C.storage : scope === 'gpu' ? C.gpu : C.internet);
+// A graphics card nobody is using right now: no VM has it, or the VM that has it is off.
+const cardIdle = (n) => !!n.gpu && !(n.gpu.vms || []).some((v) => v.on);
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 const PARTICLE_VS = `
@@ -337,10 +339,10 @@ export class GalaxyScene {
       obj.glow.scale.set(26, 26, 1);
       group.add(obj.wire, obj.pick, obj.glow);
     } else {
-      const map = { clients: TX.cloud(), entry: TX.diamond(), external: TX.hexOutline(), service: TX.ring() }[n.kind];
+      const map = n.gpu ? TX.chip() : { clients: TX.cloud(), entry: TX.diamond(), external: TX.hexOutline(), service: TX.ring() }[n.kind];
       obj.glow = mk(TX.glow());
       obj.core = mk(map || TX.star());
-      obj.halo = mk(TX.dashedRing());
+      obj.halo = mk(n.gpu ? TX.gauge(0) : TX.dashedRing());      // a card's ring is a gauge of how busy it is
       obj.halo.visible = false;
       group.add(obj.glow, obj.core, obj.halo);
       obj.pick = obj.glow;
@@ -377,9 +379,9 @@ export class GalaxyScene {
     else if (n.kind === 'entry') { color = C.entry.clone(); size = 12; }
     else if (n.kind === 'external') {
       color = lvlColor ? lvlColor.clone() : scopeColor(n.scope).clone();
-      if (n.nic && !n.nic.linkUp) color = C.idle.clone();
+      if ((n.nic && !n.nic.linkUp) || cardIdle(n)) color = C.idle.clone();
       // A datastore grows with its capacity; networks and cards are a fixed size.
-      size = n.ds ? Math.min(20, 12 + 1.4 * Math.log2(1 + (n.ds.capacity || 0) / 1.1e11)) : n.pg ? 13 : 11;
+      size = n.ds ? Math.min(20, 12 + 1.4 * Math.log2(1 + (n.ds.capacity || 0) / 1.1e11)) : n.pg || n.gpu ? 13 : 11;
     }
     else if (n.kind === 'service') { color = C.inferred.clone(); size = 11; }
     else { color = lvlColor ? lvlColor.clone() : C.hostOk.clone(); size = 14; }
@@ -398,6 +400,13 @@ export class GalaxyScene {
       obj.core.scale.set(coreScale, coreScale, 1);
       obj.glow.scale.set(size * 2.1, size * 2.1, 1);
       obj.halo.visible = false;
+      const util = n.gpu?.live?.util;
+      obj.gauge = !!n.gpu;
+      if (n.gpu && util != null) {
+        obj.halo.material.map = TX.gauge(Math.max(util > 0.004 ? 1 : 0, Math.round(util * TX.GAUGE_STEPS)));
+        obj.halo.material.color.copy(lvlColor || C.white.clone().lerp(C.gpu, 0.45));
+        obj.halo.visible = true;
+      }
     }
     obj.pulse = lvl === 'critical' && !offline && !blocked;
     const k = n.counts;
@@ -569,9 +578,10 @@ export class GalaxyScene {
       out[k].shown++;
       if (lvl === 'warning' || lvl === 'critical') out[k][lvl]++;
     };
-    let nets = 0, cards = 0, stores = 0, offline = 0, groups = 0, slots = 0, disks = 0;
+    let nets = 0, cards = 0, stores = 0, gpus = 0, offline = 0, groups = 0, slots = 0, disks = 0, held = 0;
     for (const n of this.graph?.nodes || []) {
       if (n.kind === 'external' && n.scope === 'storage') { stores++; bump('hosts', n.risk?.level); }
+      else if (n.kind === 'external' && n.scope === 'gpu') { gpus++; bump('hosts', n.risk?.level); }
       else if (n.kind === 'external') { if (n.nic) cards++; else nets++; bump('users', n.risk?.level); }
       else if (n.kind === 'clients') bump('users', n.risk?.level);
       else if (n.kind === 'host') bump('hosts', n.risk?.level);
@@ -582,13 +592,17 @@ export class GalaxyScene {
         bump('services', off ? 'ok' : n.risk?.level);
       }
     }
-    for (const p of this.pods) if (!p.data.pseudo) { bump('pods', 'ok'); if (p.data.part === 'disk') disks++; else slots++; }
+    for (const p of this.pods) {
+      if (p.data.pseudo) continue;
+      bump('pods', 'ok');
+      if (p.data.part === 'disk') disks++; else if (p.data.part === 'gpu') held++; else slots++;
+    }
     out.users.text = [plural(nets, 'network'), cards ? plural(cards, 'physical card') : ''].filter(Boolean).join(' · ');
     const vms = out.services.shown - groups;
     out.services.text = [vms || !groups ? plural(vms, 'VM') : '', groups ? plural(groups, 'group') + ' rolled up' : '', offline ? `${offline} off` : ''].filter(Boolean).join(' · ');
-    out.pods.text = [`${slots} running`, plural(disks, 'disk')].join(' · ');
-    const hostN = out.hosts.shown - stores;
-    out.hosts.text = [plural(hostN, 'host'), plural(stores, 'datastore')].join(' · ');
+    out.pods.text = [`${slots} running`, plural(disks, 'disk'), held ? plural(held, 'graphics card') : ''].filter(Boolean).join(' · ');
+    const hostN = out.hosts.shown - stores - gpus;
+    out.hosts.text = [plural(hostN, 'host'), gpus ? plural(gpus, 'graphics card') : '', plural(stores, 'datastore')].filter(Boolean).join(' · ');
     return out;
   }
 
@@ -861,10 +875,10 @@ export class GalaxyScene {
         obj.glow.scale.set(obj.size * 2.1 * pulse, obj.size * 2.1 * pulse, 1);
         obj.core.material.opacity = 0.95 * obj.dim * ghost * (obj.offline ? 0.6 : 1);
         if (obj.halo.visible) {
-          const hs = obj.size * 1.35;
+          const hs = obj.size * (obj.gauge ? 1.75 : 1.35);
           obj.halo.scale.set(hs, hs, 1);
-          obj.halo.material.opacity = 0.75 * obj.dim;
-          obj.halo.material.rotation += dt * 0.4;
+          obj.halo.material.opacity = (obj.gauge ? 0.95 : 0.75) * obj.dim;
+          if (!obj.gauge) obj.halo.material.rotation += dt * 0.4;      // a gauge is read from the top: it stays put
         }
       }
     }
@@ -944,7 +958,7 @@ export class GalaxyScene {
 
   _edgeColor(e, t, out) {
     // A line fades from cyan into the colour of what it ends on (green network, orange datastore,
-    // gold physical card); warning and critical still win.
+    // gold physical network card, lime graphics card); warning and critical still win.
     if (e.extScope && e.lvl === 'ok') {
       const sc = scopeColor(e.extScope);
       return e.inferredOnly ? out.copy(sc).lerp(C.inferred, 0.35) : out.copy(C.cyan).lerp(sc, Math.min(1, 0.25 + t));
@@ -1146,7 +1160,7 @@ export class GalaxyScene {
       const lvl = n.risk?.level;
       const prio = (hi && hi.nodes.has(n.id) ? 100 : 0) + (lvl === 'critical' ? 60 : lvl === 'warning' ? 45 : 0)
         + (n.kind === 'clients' ? (n.scope === 'lan' ? 40 : 58) : n.kind === 'entry' ? 30 : n.kind === 'workload' ? 20 + Math.min(10, Math.round(obj.size - 9))
-          : n.kind === 'host' ? 25 : n.kind === 'service' ? 20 : 12) - (n.ghost ? 15 : 0);
+          : n.kind === 'host' ? 25 : n.kind === 'service' ? 20 : n.gpu ? 22 : 12) - (n.ghost ? 15 : 0);
       items.push({ obj, el, prio, compact });
     }
     this._declutter(items);

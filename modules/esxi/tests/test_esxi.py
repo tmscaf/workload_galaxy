@@ -21,13 +21,13 @@ def test_graph_draws_vms_host_datastores_networks_and_uplinks(graph):
     kinds = {}
     for n in graph["nodes"]:
         kinds.setdefault(n["subkind"], []).append(n["name"])
-    assert len(kinds["Virtual machine"]) == 14 and kinds["Template"] == ["template-ubuntu"]
+    assert len(kinds["Virtual machine"]) == 15 and kinds["Template"] == ["template-ubuntu"]
     assert kinds["ESXi host"] == ["esx-lab-01.example.net"]
     assert sorted(kinds["Datastore"]) == ["bulk-01", "ssd-01"]
     assert sorted(kinds["Port group"]) == ["DMZ", "Lab trunk", "Management Network", "VM Network"]
     assert sorted(kinds["Uplink"]) == ["vmnic0", "vmnic1", "vmnic2"]          # vmnic3 is on no virtual switch
     types = {e["type"] for e in graph["edges"]}
-    assert types == {"attached", "stores", "uplink"}
+    assert types == {"attached", "stores", "uplink", "gpu"}
     db = node(graph, "db-01")
     assert db["namespace"] == "linux" and db["vm"]["cpus"] == 8 and db["vm"]["on"] is True
     # a running VM has its slot on the host and one entry per disk on that disk's datastore
@@ -48,7 +48,7 @@ def test_powered_off_vm_is_dimmed_not_failing_and_keeps_its_disks(graph):
 
 def test_estate_totals_add_up(graph):
     e = graph["estate"]
-    assert (e["vms"], e["on"], e["off"], e["cores"]) == (15, 12, 3, 12)
+    assert (e["vms"], e["on"], e["off"], e["cores"]) == (16, 13, 3, 12)
     assert e["vcpus"] == sum(n["vm"]["cpus"] for n in graph["nodes"] if n["kind"] == "workload" and n["vm"]["on"])
     assert 0.9 < e["memPct"] < 1.0 and e["snapshots"]["count"] == 3 and e["storage"]["datastores"] == 2
     bulk = node(graph, "bulk-01")["ds"]
@@ -197,27 +197,27 @@ def test_api(settings):
         assert mod["id"] == "esxi" and fields["password"]["secret"] and fields["password"]["default"] is None
         assert fields["host"]["env"] == "ESXIGALAXY_HOST" and fields["host"]["required"]
         topo = c.get("/api/v1/topology").json()
-        assert len(topo["nodes"]) == 24 and topo["view"]["collapsed"] is False
+        assert len(topo["nodes"]) == 26 and topo["view"]["collapsed"] is False
         assert "Management Network" not in {n["name"] for n in topo["nodes"]}     # no VM uses it; it is listed on the host
         assert {n["name"] for n in topo["nodes"] if n.get("nic")} == {"vmnic0", "vmnic1", "vmnic2"}
         only = c.get("/api/v1/topology?ns=windows").json()
         assert {n["name"] for n in only["nodes"] if n["kind"] == "workload"} == {"dc-01", "files-01", "legacy-app", "win10-test"}
         assert any(n["kind"] == "host" for n in only["nodes"])
         rows = c.get("/api/v1/workloads?sort=memMB&desc=true&limit=3").json()
-        assert rows["total"] == 15 and [r["name"] for r in rows["rows"]][0] == "db-01" and rows["rows"][0]["memMB"] == 32768
+        assert rows["total"] == 16 and [r["name"] for r in rows["rows"]][0] == "db-01" and rows["rows"][0]["memMB"] == 32768
         assert c.get("/api/v1/workloads?q=windows").json()["total"] == 4          # the filter box searches the guest OS
         calls = c.get("/api/v1/calls").json()
-        assert {r["type"] for r in calls["rows"]} == {"attached", "stores", "uplink"}
+        assert {r["type"] for r in calls["rows"]} == {"attached", "stores", "uplink", "gpu"}
         # the table lists every attachment; the map leaves out the management network's two uplinks (no VM is on it)
-        assert calls["total"] == 40 and len(topo["edges"]) == 38
+        assert calls["total"] == 43 and len(topo["edges"]) == 41
         ip = next(n for n in topo["nodes"] if n["name"] == "db-01")["vm"]["ip"]
         assert c.get(f"/api/v1/search?q={ip}").json()["hits"][0]["name"] == "db-01"
         detail = c.get("/api/v1/node", params={"id": "wl:linux/VM/db-01"}).json()
         assert detail["at"] == "wl:linux/VM/db-01" and any("snapshots" in f["title"] for f in detail["findings"])
         assert c.get("/api/v1/node", params={"id": "wl:linux/VM/nope"}).status_code == 404
         tri = c.get("/api/v1/triage?severity=warning").json()
-        assert tri["counts"]["critical"] >= 3 and all(f["severity"] != "info" for f in tri["findings"]) and tri["estate"]["vms"] == 15
-        assert c.get("/api/v1/estate").json()["on"] == 12
+        assert tri["counts"]["critical"] >= 3 and all(f["severity"] != "info" for f in tri["findings"]) and tri["estate"]["vms"] == 16
+        assert c.get("/api/v1/estate").json()["on"] == 13
         page = c.get("/")
         assert page.status_code == 200 and "ESXi Galaxy" in page.text and "/js/main.js" in page.text
         assert c.get("/v/x/../../collector/esxigalaxy/config.py").status_code == 404

@@ -10,6 +10,10 @@ Three kinds of line are understood:
 
 Everything else is counted and dropped. Nothing is written to disk: the window is in memory and
 starts empty after a restart. Only datagrams from the allowed senders (the router) are read.
+
+Beside the window of single events there is a day of history of what the firewall turned away,
+added up in five-minute steps: who was blocked, how often, and on which ports. It is what a longer
+look back (the world map's 24 hours) reads, and it is in memory too.
 """
 from __future__ import annotations
 
@@ -25,6 +29,11 @@ from .vpn import is_openvpn_line
 log = logging.getLogger(__name__)
 
 _FILTERLOG = re.compile(r"filterlog(?:\[\d+\])?[: ].*?(\d+,[^,]*,[^,]*,\d*,[^,]+,[^,]*,(?:pass|block|reject|match|rdr|nat|binat|scrub)\b.*)$")
+STEP = 300                      # the history of blocked traffic is added up in steps this long
+HISTORY_SECONDS = 24 * 3600
+HISTORY_MAX = 200000            # distinct (step, who, where) entries kept; past this, new ones are only counted
+PORTS_KEPT = 8                  # destination ports remembered per entry
+
 _DHCPACK = re.compile(r"DHCPACK (?:on|to) (\d+\.\d+\.\d+\.\d+) (?:to )?\(?([0-9a-fA-F:]{17})\)?(?: \(([^)]*)\))?")
 
 
@@ -74,6 +83,10 @@ class EventStore:
         self.last_at = 0.0
         self.first_at = 0.0
         self.vpn = None                                     # VpnTracker, when VPN lines should be read
+        # step number -> {(direction, interface, source, destination, rule): [packets, last seen, {port/proto: packets}]}
+        self.history: dict[int, dict[tuple, list]] = {}
+        self.history_size = 0
+        self.history_missed = 0                             # blocked packets not recorded because the history was full
         self._lock = threading.Lock()
 
     def ingest(self, line: str, ts: float | None = None) -> None:
@@ -90,11 +103,59 @@ class EventStore:
             with self._lock:
                 self.events.append((ts, ev["action"], ev["dir"], ev["iface"], ev["proto"], ev["src"], ev["dst"],
                                     ev["dport"], ev["tracker"]))
+                if ev["action"] in ("block", "reject"):
+                    self._remember(ts, ev)
             return
         lease = parse_dhcp(line)
         if lease:
             with self._lock:
                 self.leases[lease["ip"]] = {"mac": lease["mac"], "name": lease["name"], "ts": ts}
+
+    def _remember(self, ts: float, ev: dict) -> None:
+        """Add one blocked packet to the day of history. Called with the lock held."""
+        step = int(ts // STEP)
+        bucket = self.history.get(step)
+        if bucket is None:
+            oldest = int((ts - HISTORY_SECONDS) // STEP)
+            for old in [k for k in self.history if k < oldest]:
+                self.history_size -= len(self.history.pop(old))
+            bucket = self.history[step] = {}
+        key = (ev["dir"], ev["iface"], ev["src"], ev["dst"], ev["tracker"])
+        row = bucket.get(key)
+        if row is None:
+            if self.history_size >= HISTORY_MAX:
+                self.history_missed += 1
+                return
+            row = bucket[key] = [0, ts, {}]
+            self.history_size += 1
+        row[0] += 1
+        row[1] = max(row[1], ts)
+        if ev["dport"]:
+            port = f"{ev['dport']}/{ev['proto']}"
+            if port in row[2] or len(row[2]) < PORTS_KEPT:
+                row[2][port] = row[2].get(port, 0) + 1
+
+    def blocked(self, seconds: float, now: float | None = None) -> list[dict]:
+        """What the firewall turned away in the last `seconds` (to the nearest five minutes, a day at most):
+        one row per (direction, interface, source, destination, rule) with its packets, ports and last time."""
+        now = now or time.time()
+        first = int((now - min(seconds, HISTORY_SECONDS)) // STEP)
+        merged: dict[tuple, list] = {}
+        with self._lock:
+            for step, bucket in self.history.items():
+                if step < first:
+                    continue
+                for key, (count, last, ports) in bucket.items():
+                    row = merged.get(key)
+                    if row is None:
+                        merged[key] = [count, last, dict(ports)]
+                    else:
+                        row[0] += count
+                        row[1] = max(row[1], last)
+                        for port, n in ports.items():
+                            row[2][port] = row[2].get(port, 0) + n
+        return [{"dir": k[0], "iface": k[1], "src": k[2], "dst": k[3], "tracker": k[4], "count": v[0], "last": v[1], "ports": v[2]}
+                for k, v in merged.items()]
 
     def lease_map(self) -> dict[str, dict]:
         with self._lock:

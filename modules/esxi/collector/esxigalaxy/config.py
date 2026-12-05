@@ -5,11 +5,15 @@
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 
 from galaxy_core.settings import Field, load, load_json, schema
 from galaxy_core.util import slug
 
-PREFIX = "ESXIGALAXY"
+from . import plugins
+
+PREFIX = plugins.PREFIX
+PLUGIN_FIELDS = plugins.make().fields()
 FIELDS = [
     Field("mode", default="live", choices=("live", "sample"), label="Data source", group="Connection",
           help="live reads a real host; sample shows a made-up host with one of each kind of finding."),
@@ -40,6 +44,8 @@ FIELDS = [
     Field("snapshot_days", kind="int", default=7, minimum=1, label="A snapshot is old after (days)", group="Thresholds", advanced=True),
     Field("ready_warn_pct", kind="int", default=5, minimum=1, label="CPU wait warning at (% per vCPU)", group="Thresholds", advanced=True,
           help="How long a VM's vCPUs wait for a physical core before it is reported."),
+    # Each plugin's switch and settings, under a heading of its own.
+    *PLUGIN_FIELDS,
     Field("web_root", kind="path", label="UI folder", group="Serving", editable=False),
     Field("log_level", default="INFO", label="Log level", group="Serving", editable=False),
 ]
@@ -48,6 +54,7 @@ MANIFEST = {
     "id": "esxi", "title": "ESXi Galaxy", "summary": "A VMware ESXi host: virtual machines, networks, datastores and capacity.",
     "needs": "An ESXi 6.7 or newer host (or vCenter) reachable over HTTPS, and an account with the Read-only role.",
     "envPrefix": PREFIX, "settings": schema(FIELDS, PREFIX),
+    "plugins": [{"id": c.id, "title": c.title, "summary": c.summary} for c in plugins.CLASSES],
 }
 
 
@@ -79,3 +86,13 @@ def finish(s):
 
 def load_settings(values: dict | None = None, environ=None):
     return finish(load(FIELDS, PREFIX, values, environ))
+
+
+def load_plugins(settings):
+    """The module's plugins that these settings switch on, not yet started. Plugins read their
+    settings as environment variables, so what was saved from the Settings page is handed over that way."""
+    env = {}
+    for f in PLUGIN_FIELDS:
+        value = getattr(settings, f.name, f.default)
+        env[f.env(PREFIX)] = ("true" if value else "false") if isinstance(value, bool) else "" if value is None else str(value)
+    return plugins.make().load(SimpleNamespace(mode=settings.mode, data_dir=settings.data_dir), environ=env)

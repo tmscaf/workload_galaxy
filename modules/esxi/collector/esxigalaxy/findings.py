@@ -87,12 +87,14 @@ class Checks:
         self.hosts = [n for n in builder.nodes.values() if n["kind"] == "host"]
 
     def run(self) -> None:
-        for step in (self._capacity, self._performance, self._datastores, self._snapshots, self._vm_setup, self._network,
+        for step in (self._capacity, self._performance, self._datastores, self._snapshots, self._vm_setup, self._gpus, self._network,
                      self._security, self._sizing, self._platform, self._monitoring):
             try:
                 step()
             except Exception:  # noqa: BLE001 - one broken check must never take the map down
                 log.exception("check %s failed", step.__name__)
+        if self.b.plugins:
+            self.b.plugins.diagnose(self)
 
     # ------------------------------------------------------------------ what could be handed back
     def _reclaimable(self) -> list[tuple[dict, int, int]]:
@@ -360,6 +362,31 @@ class Checks:
                          detail="; ".join(f"{x['label']} on {x['network'] or 'no network'}" for x in down),
                          cause="The adapter exists but is unplugged, so the guest sees a dead link on that network.",
                          fix="Edit settings > Network adapter: tick Connect (and Connect at power on), or remove the adapter.")
+
+    # ------------------------------------------------------------------ graphics cards
+    def _gpus(self) -> None:
+        for n in [x for x in self.b.nodes.values() if x.get("gpu")]:
+            g = n["gpu"]
+            if g["mode"] != "passthrough":
+                continue
+            if not g["vms"]:
+                self.add("vm", f"gpu-unused:{n['id']}", f"{n['name']} is set aside for a VM, and no VM has it", subject=n["id"],
+                         severity="info", weight=0, detail=f"{g['model']} at {g['pciId']} is switched to passthrough on the host.",
+                         cause="A card in passthrough is taken away from the host, so it does nothing until a VM is given it.",
+                         fix="Add it to a VM (Edit settings > Add other device > PCI device), or switch passthrough off for it "
+                             "(Manage > Hardware > PCI devices) if it is not needed.")
+            elif not any(v["on"] for v in g["vms"]):
+                names = ", ".join(v["name"] for v in g["vms"])
+                self.add("vm", f"gpu-off:{n['id']}", f"{n['name']} is held by {names}, which is powered off", subject=n["id"],
+                         severity="info", weight=0, detail="The card is handed whole to that VM, so nothing can use it while the VM is off.",
+                         cause="A card in passthrough belongs to one VM at a time.",
+                         fix="Start the VM when the card is needed, or remove the PCI device from it to give the card to another VM.")
+            elif sum(1 for v in g["vms"] if v["on"]) > 1:
+                names = ", ".join(v["name"] for v in g["vms"] if v["on"])
+                self.add("vm", f"gpu-contended:{n['id']}", f"{n['name']} is claimed by more than one running VM", subject=n["id"],
+                         weight=0.3, detail=f"Running VMs with this card in their hardware: {names}.",
+                         cause="Only one running VM can hold a card in passthrough. This usually means the reading caught a change half way.",
+                         fix="If it stays, check each VM's PCI devices in the Host Client.")
 
     # ------------------------------------------------------------------ networking
     def _network(self) -> None:

@@ -634,6 +634,50 @@ body.embed .plugin-panel { top: 64px; left: 8px; right: 8px; bottom: 8px; }
 .pl-rej { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12.5px; display: grid; gap: 3px; }
 .pl-limits { margin-top: 22px; }
 
+/* ---------- plugin: the world map ---------- */
+.wm-head { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.wm-head .seg { align-items: center; gap: 2px; } .wm-head .seg .eyebrow { padding: 0 8px 0 6px; }
+.vp-verdict.bad .orb { background: var(--crit); box-shadow: 0 0 0 5px rgba(255, 77, 109, 0.14), 0 0 22px rgba(255, 77, 109, 0.5); }
+.wm-layers { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 10px; }
+.wm-chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.025); color: var(--faint); font-size: 12px; cursor: pointer; }
+.wm-sw { width: 9px; height: 9px; border-radius: 50%; background: var(--c); opacity: 0.3; flex: none; }
+.wm-chip .n { font-weight: 680; font-variant-numeric: tabular-nums; } .wm-chip .w { color: var(--faint); font-size: 10.5px; }
+.wm-chip.on { color: var(--text); border-color: color-mix(in srgb, var(--c) 45%, transparent); }
+.wm-chip.on .wm-sw { opacity: 1; box-shadow: 0 0 8px var(--c); } .wm-chip.on .n { color: var(--c); }
+.wm-chip:not(.on) .t { text-decoration: line-through; }
+.wm-map { position: relative; flex: none; height: clamp(380px, calc(100vh - 290px), 1000px); border-radius: 14px; overflow: hidden;
+  border: 1px solid var(--line); background: #03050f; }
+.wm-map canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.wm-map:fullscreen { height: 100vh; border-radius: 0; border: 0; }
+/* Where the browser has no full screen (a phone), the panel becomes the map and covers the window. */
+body .plugin-panel.wm-filled { top: 0; left: 0; right: 0; bottom: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; z-index: 38; }
+.plugin-panel.wm-filled > :not(.wm-map) { display: none; }
+.plugin-panel.wm-filled .wm-map { height: 100%; border: 0; border-radius: 0; }
+.plugin-panel.wm-filled .wm-tools { top: calc(10px + env(safe-area-inset-top, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)); }
+.wm-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 5px; z-index: 2; }
+.wm-tools .btn { background: rgba(9, 14, 28, 0.82); }
+.wm-note { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); max-width: min(640px, 70%); padding: 9px 14px; border-radius: 10px;
+  border: 1px solid rgba(255, 181, 71, 0.4); background: rgba(20, 14, 4, 0.9); color: #ffd9a0; font-size: 12.5px; text-align: center; z-index: 2; }
+.wm-note.low { top: auto; bottom: 12px; }
+.wm-tip { position: absolute; pointer-events: none; padding: 7px 10px; border-radius: 9px; font-size: 12px; max-width: 300px; z-index: 3; }
+.wm-tip .t { font-weight: 680; margin-bottom: 2px; }
+.wm-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; box-shadow: 0 0 6px var(--c); }
+.wm-card { position: absolute; right: 10px; bottom: 10px; width: min(390px, calc(100% - 20px)); max-height: calc(100% - 64px); overflow: auto;
+  padding: 12px 14px; border-radius: 12px; font-size: 12.5px; z-index: 2; }
+.wm-card .h { display: flex; align-items: center; gap: 4px; } .wm-card .h .t { font-weight: 700; font-size: 14.5px; flex: 1; }
+.wm-card .x { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.wm-card .sub { color: var(--muted); margin: 3px 0 0; line-height: 1.45; }
+.wm-card ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; } .wm-card ul.by { gap: 3px; }
+.wm-card .addrs li { padding-top: 8px; border-top: 1px solid var(--line); }
+.wm-card .a1 { display: flex; gap: 8px; align-items: baseline; } .wm-card .a1 .n { margin-left: auto; color: var(--muted); white-space: nowrap; }
+.wm-card .a2 { color: var(--muted); margin-top: 1px; } .wm-card .a3 { margin-top: 3px; } .wm-card .more { margin-top: 8px; }
+.wm a.out { color: var(--cyan); text-decoration: none; } .wm a.out:hover { text-decoration: underline; }
+.wm-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); gap: 0 28px; }
+.wm-table tbody tr { cursor: pointer; } .wm-table tbody tr:hover td { background: rgba(255, 255, 255, 0.03); }
+.wm-table tr.sel td { background: rgba(79, 209, 255, 0.08); }
+.wm-foot { max-width: none; }
+
 /* ---------- VPN panel ---------- */
 #vpn { position: fixed; top: 76px; left: 12px; right: 12px; bottom: 12px; z-index: 9; overflow: auto; padding: 16px 18px 24px;
   background: rgba(7, 11, 23, 0.94); }
