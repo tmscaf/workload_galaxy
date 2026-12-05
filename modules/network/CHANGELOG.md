@@ -32,6 +32,9 @@
 - The script and the README now say which router this has been tested on: one Netgate 3100 on
   pfSense Plus 23.09.1, and no other. Install it at your own discretion.
 - A plugin's page can now offer the module's Block control.
+- **Full screen on phones.** The map's *Full screen* button is always there. Where the browser
+  has no full screen for a page, or refuses it, the map is laid over the whole window instead,
+  and the suite bar gives up its bar until *Exit full screen*.
 - A block now shows as on the router as soon as the router reports a list that held it. Before, every block
   stayed "waiting for the router" for as long as more were being added.
 - New dependency: `maxminddb`, which reads the database.

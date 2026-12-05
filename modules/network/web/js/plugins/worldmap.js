@@ -55,6 +55,7 @@ export default class WorldMapPanel {
     this.hits = [];
     this.dirty = true;
     this.still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    this.filled = false;                 // the map is laid over the whole window (full screen where the browser has none)
   }
 
   // Badge on the tab: the places database could not be fetched.
@@ -95,8 +96,6 @@ export default class WorldMapPanel {
     this.base = document.createElement('canvas');       // the land and its shading: redrawn only when something changes
     this.probe = document.createElement('canvas').getContext('2d');
     this.box = this.$('.wm-map');
-    // Inside another page's frame, filling the screen is only possible where that page allows it.
-    if (!document.fullscreenEnabled) this.$('[data-tool="full"]').hidden = true;
 
     this.$('.wm-windows').addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-window]');
@@ -120,10 +119,7 @@ export default class WorldMapPanel {
       if (t === 'in') this._zoom(1.6);
       else if (t === 'out') this._zoom(1 / 1.6);
       else if (t === 'reset') { this.view = { k: 1, cx: WORLD_W / 2, cy: WORLD_H / 2 }; this.dirty = true; }
-      else if (t === 'full') {
-        if (document.fullscreenElement) document.exitFullscreen();
-        else this.box.requestFullscreen?.().catch(() => {});
-      }
+      else if (t === 'full') this._toggleFull();
     });
     this.$('.wm-card').addEventListener('click', (ev) => {
       if (ev.target.closest('[data-close]')) { this.sel = null; this._card(); this._lists(); this.dirty = true; }
@@ -148,7 +144,8 @@ export default class WorldMapPanel {
     });
     this._pointer();
     new ResizeObserver(() => { this.dirty = true; }).observe(this.box);
-    document.addEventListener('fullscreenchange', () => { this.dirty = true; });
+    document.addEventListener('fullscreenchange', () => { this.dirty = true; this._fullLabel(); });
+    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && this.filled) this._fill(false); });
     this.built = true;
   }
 
@@ -256,6 +253,33 @@ export default class WorldMapPanel {
     }
     this._update();
     this._run();
+  }
+
+  // Full screen. The browser's own where it has one. A phone's browser often has none for a page (Safari on an iPhone),
+  // and a frame may not be allowed it: there the map is laid over the whole window instead, and the page this one is
+  // framed in (the suite bar) is asked to give up its bar for as long.
+  _toggleFull() {
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    if (this.filled) { this._fill(false); return; }
+    if (document.fullscreenEnabled && this.box.requestFullscreen) this.box.requestFullscreen().catch(() => this._fill(true));
+    else this._fill(true);
+  }
+
+  _fill(on) {
+    if (on === this.filled) return;
+    this.filled = on;
+    this.el.classList.toggle('wm-filled', on);
+    if (window.parent !== window) window.parent.postMessage({ source: 'network-galaxy', type: 'fill', on }, '*');
+    this._fullLabel();
+    this.dirty = true;
+  }
+
+  _fullLabel() {
+    const b = this.$('[data-tool="full"]');
+    const on = this.filled || !!document.fullscreenElement;
+    b.textContent = on ? 'Exit full screen' : 'Full screen';
+    b.title = on ? 'Back to the page' : 'Fill the screen with the map';
+    b.setAttribute('aria-pressed', String(on));
   }
 
   // Block state changed (a block was added or lifted): the card shows it, and a blocked country is drawn struck out, in a red border.
@@ -548,7 +572,7 @@ export default class WorldMapPanel {
     if (this.running) return;
     this.running = true;
     const tick = (t) => {
-      if (this.el.hidden || !this.el.isConnected) { this.running = false; return; }
+      if (this.el.hidden || !this.el.isConnected) { this.running = false; if (this.filled) this._fill(false); return; }
       this._frame(t / 1000);
       requestAnimationFrame(tick);
     };

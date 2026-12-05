@@ -219,6 +219,21 @@ def create_app(settings=None, prober: Prober | None = None, caller=call, switche
     app.get("/", include_in_schema=False)(index)
     app.get("/index.html", include_in_schema=False)(index)
 
+    # What a phone or tablet reads when the suite is added to its Home Screen, at addresses that do not change with the build.
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    def manifest():
+        path = web_file("manifest.webmanifest")
+        if not path:
+            raise HTTPException(404)
+        return FileResponse(path, media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/icons/{name}", include_in_schema=False)
+    def icon(name: str):
+        path = web_file(os.path.join("icons", name))
+        if not path or not name.endswith((".png", ".svg")):
+            raise HTTPException(404)
+        return FileResponse(path, media_type=mimetypes.guess_type(path)[0], headers={"Cache-Control": "no-cache"})
+
     @app.get("/v/{bid}/{rel:path}", include_in_schema=False)
     def asset(bid: str, rel: str):
         path = web_file(rel)
