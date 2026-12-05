@@ -41,15 +41,17 @@ the 24 fault scenarios in the demo, and deploying to k3s, Rancher or OpenShift.
 
 For a home or small-office network behind a pfSense router. A star is a device, a point beyond
 the gateway is an internet service, and a line is traffic. **Triage** reports what looks wrong
-in plain words, **Wi-Fi** shows where a connection breaks, and an optional **World map** shows
-where on Earth your traffic comes from and goes to. Addresses, and whole countries, can be
-blocked from the page behind a separate password.
+in plain words, and **Strata** stacks the network in planes with its defences in between: DNS
+blocking, the firewall and your own block list, each with a line for whatever it stopped.
+**Wi-Fi** shows where a connection breaks, and an optional **World map** shows where on Earth
+your traffic comes from and goes to. Addresses, and whole countries, can be blocked from the
+page behind a separate password.
 
 ![The Galaxy view of a home network](docs/screenshots/network-galaxy.png)
 
 <p>
+  <a href="docs/screenshots/network-strata.png"><img src="docs/screenshots/network-strata.png" width="49%" alt="Strata: the network in planes, with its defences between the internet and the devices"></a>
   <a href="docs/screenshots/network-worldmap.png"><img src="docs/screenshots/network-worldmap.png" width="49%" alt="World map: where traffic comes from and goes to"></a>
-  <a href="docs/screenshots/network-triage.png"><img src="docs/screenshots/network-triage.png" width="49%" alt="Network triage: findings in plain words"></a>
 </p>
 
 **[Network module](modules/network/README.md)**: more screenshots, what it reports, router

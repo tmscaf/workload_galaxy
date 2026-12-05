@@ -35,9 +35,9 @@ def test_filterlog_ipv4_and_ipv6():
 
 
 def test_dhcp_lease_with_and_without_name():
-    assert parse_dhcp("dhcpd[1]: DHCPACK on 10.20.0.30 to de:c8:04:aa:00:30 (Sams-iPad) via lan0") == \
-        {"ip": "10.20.0.30", "mac": "DE:C8:04:AA:00:30", "name": "Sams-iPad"}
-    assert parse_dhcp("dhcpd[1]: DHCPACK on 10.20.0.31 to b2:9e:c2:aa:00:31 via lan0")["name"] == ""
+    assert parse_dhcp("dhcpd[1]: DHCPACK on 10.20.0.30 to de:00:5e:aa:00:30 (Sams-iPad) via lan0") == \
+        {"ip": "10.20.0.30", "mac": "DE:00:5E:AA:00:30", "name": "Sams-iPad"}
+    assert parse_dhcp("dhcpd[1]: DHCPACK on 10.20.0.31 to b2:00:5e:aa:00:31 via lan0")["name"] == ""
 
 
 def test_event_summary_counts_known_bad_and_scanners():
@@ -62,7 +62,7 @@ def test_classification():
     assert classify("", "VMware, Inc.", "00:0C:29:01:02:03", 3) == "vm"           # the MAC outranks "workstation"
     assert classify("april's ipad (2)", "", "", None) == "tablet"
     assert classify("NPI0A1B2C", "", "", None) == "printer"
-    assert classify("", "", "DE:C8:04:AA:00:99", None) == "phone"                 # a private (random) MAC
+    assert classify("", "", "DE:00:5E:AA:00:99", None) == "phone"                 # a private (random) MAC
     assert classify("", "Espressif Inc.", "CC:BA:97:00:00:01", None) == "iot"
     assert classify("", "", "", None) == "unknown"
 
@@ -70,10 +70,10 @@ def test_classification():
 def test_device_keeps_its_history_when_its_mac_becomes_known(tmp_path):
     inv = Inventory(str(tmp_path))
     inv.observe("10.20.0.30", now=1000.0, name="ipad", up_bps=100, down_bps=100)
-    inv.observe("10.20.0.30", now=2000.0, mac="de:c8:04:aa:00:30")
-    assert list(inv.devices) == ["DE:C8:04:AA:00:30"] and inv.devices["DE:C8:04:AA:00:30"]["firstSeen"] == 1000.0
+    inv.observe("10.20.0.30", now=2000.0, mac="de:00:5e:aa:00:30")
+    assert list(inv.devices) == ["DE:00:5E:AA:00:30"] and inv.devices["DE:00:5E:AA:00:30"]["firstSeen"] == 1000.0
     inv.save(force=True)
-    assert Inventory(str(tmp_path)).describe("DE:C8:04:AA:00:30")["name"] == "ipad"
+    assert Inventory(str(tmp_path)).describe("DE:00:5E:AA:00:30")["name"] == "ipad"
 
 
 def test_site_file_names_win():

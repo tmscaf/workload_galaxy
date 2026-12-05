@@ -41,8 +41,16 @@ Every screenshot here is the built-in sample network, which you can
 | A point beyond the gateway | An internet service your devices use, grouped by service ("Netflix", "github.com"), not by address |
 | A line | Traffic; brighter means more of it |
 | "The internet (inbound)" | What the outside can reach through your port forwards |
+| A pink diamond | A defence: DNS blocking, the firewall, or your block list. A dashed line to it is something it stopped |
 | Triage | Findings in plain words: what was seen, why it matters, what to do |
 | Wi-Fi | Where a connection breaks: latency and loss hop by hop, access points, every Wi-Fi device's signal and drops |
+
+**Strata** stacks the same network in planes: the internet, the defences in between (DNS
+blocking, the firewall, your own block list), your devices, the addresses in use, and the router.
+A dashed red line to a defence is something that was stopped there; see
+[Defences on the map](#defences-on-the-map).
+
+![Strata: the internet, the defences, devices, addresses and the router as stacked planes](../../docs/screenshots/network-strata.png)
 
 **Triage** reports findings in plain words: a device talking to a known-bad address, unusual
 upload volume, port forwards open to everyone, port scans, repeated blocked lookups, newly

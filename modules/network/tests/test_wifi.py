@@ -9,8 +9,8 @@ import pytest
 
 from conftest import settle
 
-BELL, IPAD, PHONE, SONOS, ANDROID = ("4E:96:09:AA:00:50", "DE:C8:04:AA:00:30", "B2:9E:C2:AA:00:31", "18:7F:88:AA:00:41",
-                                     "7E:B7:71:AA:00:32")
+BELL, IPAD, PHONE, SONOS, ANDROID = ("4E:96:09:AA:00:50", "DE:00:5E:AA:00:30", "B2:00:5E:AA:00:31", "18:7F:88:AA:00:41",
+                                     "7E:00:5E:AA:00:32")
 AP1, AP2 = "F4:92:BF:AA:00:70", "F4:92:BF:AA:00:71"
 
 
