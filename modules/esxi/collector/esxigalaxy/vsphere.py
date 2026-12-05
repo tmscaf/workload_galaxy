@@ -218,6 +218,15 @@ class Vsphere:
                 "config.network", "config.firewall", "config.service", "config.dateTimeInfo", "config.lockdownMode"]):
             host_objs.append(obj)
             out["hosts"].append(self._host(obj, p, now))
+        # Graphics cards are asked for on their own: a host that will not say must not hide everything else.
+        try:
+            cards = {obj._moId: self._gpus(p) for obj, p in self._collect(content, vim.HostSystem, [
+                "config.graphicsInfo", "config.pciPassthruInfo"])}
+            for h in out["hosts"]:
+                h["gpus"] = cards.get(h["id"], [])
+        except Exception as err:  # noqa: BLE001
+            log.warning("graphics cards unavailable: %s", err)
+            out["warnings"].append(f"graphics cards unavailable: {getattr(err, 'msg', None) or err}")
         net_name = {}
         for obj, p in self._collect(content, vim.Network, ["name"]):
             net_name[obj._moId] = p.get("name", "")
@@ -336,8 +345,23 @@ class Vsphere:
                     "running": next((x["running"] for x in services if x["key"] == "ntpd"), False),
                     "policy": next((x["policy"] for x in services if x["key"] == "ntpd"), "")},
             "services": services, "firewall": {"rulesets": rulesets}, "sensors": sensors,
-            "vswitches": vswitches, "portgroups": portgroups, "pnics": pnics, "vmknics": vmknics,
+            "vswitches": vswitches, "portgroups": portgroups, "pnics": pnics, "vmknics": vmknics, "gpus": [],
         }
+
+    @staticmethod
+    def _gpus(p: dict) -> list[dict]:
+        """Graphics cards as the host sees them: which card, how it is offered (to the host's own
+        console, shared between VMs, or handed whole to one VM), and which running VMs use it."""
+        passthru = {x.id: x for x in (p.get("config.pciPassthruInfo") or [])}
+        gpus = []
+        for g in (p.get("config.graphicsInfo") or []):
+            pt = passthru.get(g.pciId)
+            gpus.append({"pciId": g.pciId or "", "name": g.deviceName or "", "vendor": g.vendorName or "",
+                         "type": g.graphicsType or "", "memBytes": int(g.memorySizeInKB or 0) * 1024,
+                         "vms": [v._moId for v in (g.vm or [])],
+                         "passthruEnabled": bool(getattr(pt, "passthruEnabled", False)),
+                         "passthruActive": bool(getattr(pt, "passthruActive", False))})
+        return gpus
 
     # ------------------------------------------------------------------ VM
     @staticmethod
@@ -347,7 +371,7 @@ class Vsphere:
         qs = s.quickStats
         sc = s.config
         devices = list(cfg.hardware.device) if cfg and cfg.hardware else []
-        nics, disks, cdroms = [], [], []
+        nics, disks, cdroms, passthrough = [], [], [], []
         for d in devices:
             label = d.deviceInfo.label if d.deviceInfo else ""
             if isinstance(d, vim.vm.device.VirtualEthernetCard):
@@ -372,6 +396,12 @@ class Vsphere:
                 iso = getattr(b, "fileName", "") if isinstance(b, vim.vm.device.VirtualCdrom.IsoBackingInfo) else ""
                 cdroms.append({"label": label, "connected": bool(d.connectable.connected) if d.connectable else False,
                                "startConnected": bool(d.connectable.startConnected) if d.connectable else False, "iso": iso or ""})
+            elif isinstance(d, vim.vm.device.VirtualPCIPassthrough):
+                # A host device handed to this VM: `id` is its PCI address on the host. A shared (vGPU)
+                # card has a profile name instead of an address.
+                b = d.backing
+                passthrough.append({"label": label, "id": getattr(b, "id", "") or getattr(b, "assignedId", "") or "",
+                                    "vgpu": getattr(b, "vgpu", "") or ""})
 
         snaps: list[dict] = []
 
@@ -415,7 +445,7 @@ class Vsphere:
             "bootTime": _epoch(rt.bootTime), "uptimeS": qs.uptimeSeconds or 0,
             "consolidationNeeded": bool(getattr(rt, "consolidationNeeded", False)),
             "question": (rt.question.text if getattr(rt, "question", None) else "") or "",
-            "nics": nics, "disks": disks, "cdroms": cdroms,
+            "nics": nics, "disks": disks, "cdroms": cdroms, "passthrough": passthrough,
             "datastores": sorted({ds_name.get(d._moId, "") for d in (p.get("datastore") or [])} - {""}),
             "networks": sorted({net_name.get(n._moId, "") for n in (p.get("network") or [])} - {""}),
             "resourcePool": getattr(p.get("resourcePool"), "_moId", "") or "",

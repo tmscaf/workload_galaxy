@@ -6,12 +6,13 @@
 // Field names follow the graph format the map engine reads (namespace = VM group, a node of kind
 // "workload" = a virtual machine, its "pods" = its slot on the host and its disks). Nothing of that
 // reaches the screen.
-import { esc, fmtAgo, fmtBits, fmtByteRate, fmtDur, fmtGB, fmtNum, fmtPct, edgeRate, isOffline,
-  LEVEL_COLOR, nsColor, optionsHtml, plural } from './format.js';
+import { esc, fmtAgo, fmtBits, fmtByteRate, fmtDur, fmtGB, fmtNum, fmtPct, edgeRate, gpuMetric, isOffline,
+  LEVEL_COLOR, nsColor, optionsHtml, plural, sparkHtml } from './format.js';
 import { LAYERS } from './scene.js';
 
 const $ = (sel) => document.querySelector(sel);
 const KIND_WORD = { Datastore: 'Datastore', 'Port group': 'Port group', Uplink: 'Physical network card', Project: 'Group',
+  'Graphics card': 'Graphics card',
   'Virtual machine': 'Virtual machine', Template: 'Template', 'ESXi host': 'ESXi host',
   external: 'Datastore or network', workload: 'Virtual machine', host: 'Host' };
 const kindWord = (k) => KIND_WORD[k] || k || '';
@@ -337,6 +338,9 @@ export class UI {
         ${tile(e.memAllocRatio != null ? `${e.memAllocRatio.toFixed(2)}×` : '–', 'memory promised', `Running VMs are allocated ${fmtGB(e.memAllocated)} against ${fmtGB(e.memBytes)} in the host. Above 1× the host relies on VMs not using all they were given.`, cls(e.memAllocRatio, 1.0, 1.5))}
         ${tile(fmtPct(st.usedRatio), `storage · ${esc(fmtGB(st.capacity))}`, `${fmtGB(st.used)} used, ${fmtGB(st.free)} free across ${plural(st.datastores || 0, 'datastore')}`, cls(st.usedRatio, 0.8, 0.9))}
         ${tile(fmtNum(e.snapshots?.count ?? 0), `snapshot${e.snapshots?.count === 1 ? '' : 's'}${e.snapshots?.bytes ? ` · ${esc(fmtGB(e.snapshots.bytes))}` : ''}`, `On ${plural(e.snapshots?.vms || 0, 'VM')}. Snapshots grow for as long as they are kept.`)}
+        ${(e.gpus || []).slice(0, 2).map((g) => tile(g.read && g.util != null ? fmtPct(g.util) : g.on ? '–' : 'idle', `graphics card · ${esc(g.name)}`,
+    g.read ? `Held by ${g.vm}. ${g.memUsed != null ? `${fmtGB(g.memUsed)}${g.memTotal ? ` of ${fmtGB(g.memTotal)}` : ''} video memory in use. ` : ''}${g.tempC != null ? `${Math.round(g.tempC)} °C.` : ''}`
+      : g.vm ? `Held by ${g.vm}${g.on ? '. How busy it is can only be read from inside that VM: see the Graphics card readings plugin in Settings.' : ', which is powered off.'}` : 'No VM has it.')).join('')}
       </div>
       <div class="net-note">${esc([e.model, e.version ? `ESXi ${e.version}` : '', e.uptimeS != null ? `up ${fmtDur(e.uptimeS)}` : ''].filter(Boolean).join(' · '))}</div>`;
   }
@@ -355,14 +359,18 @@ export class UI {
       const w = byId.get(hit.wid), on = byId.get(hit.pod?.hostId);
       html = hit.pod?.part === 'disk'
         ? `<div class="t1">${esc(hit.pod.name)}</div><div class="t2">a disk of ${esc(w?.name || 'a VM')}${on ? ` · on ${esc(on.name)}` : ''}</div><div class="t2">${esc(hit.pod.summary || '')}</div>`
+        : hit.pod?.part === 'gpu'
+          ? `<div class="t1">${esc(on?.name || hit.pod.name)}</div><div class="t2">a graphics card held by ${esc(w?.name || 'a VM')} · ${esc(hit.pod.summary || '')}</div>${on?.gpu ? `<div class="t2">${esc(gpuMetric(on.gpu))}</div>` : ''}`
         : `<div class="t1">${esc(w?.name || 'A VM')} · running</div><div class="t2">${esc(hit.pod?.summary || '')}${on ? ` · on ${esc(on.name)}` : ''}</div>`;
     } else if (hit.type === 'edge') {
       const e = this.graph.edges.find((x) => x.id === hit.id);
       if (!e) { tip.hidden = true; return; }
       const s = byId.get(e.source), t = byId.get(e.target);
-      const what = { attached: 'network adapter', stores: 'disks', uplink: 'uplink' }[e.type] || 'attachment';
+      const what = { attached: 'network adapter', stores: 'disks', uplink: 'uplink', gpu: 'graphics card' }[e.type] || 'attachment';
+      const now = e.type === 'gpu' ? (e.net?.rateText || ((e.evidence || []).includes('observed') ? 'held' : 'the VM is off'))
+        : edgeRate(e) || ((e.evidence || []).includes('observed') ? 'quiet' : 'not active');
       html = `<div class="t1">${esc(this.nodeName(s))} → ${esc(this.nodeName(t))}</div>
-        <div class="t2">${esc(what)} · ${esc(edgeRate(e) || ((e.evidence || []).includes('observed') ? 'quiet' : 'not active'))}</div>
+        <div class="t2">${esc(what)} · ${esc(now)}</div>
         ${(e.details || []).slice(0, 3).map((x) => `<div class="t2">${esc(x)}</div>`).join('')}`;
     } else {
       const n = byId.get(hit.id);
@@ -383,6 +391,8 @@ export class UI {
         html += `<div class="t2">Port group · ${esc(n.pg.vswitch)} · ${esc(n.pg.vlanText)}</div><div class="t2">${plural(n.pg.vms || 0, 'VM')} · ${esc(fmtByteRate(n.pg.bytesPerSec))}</div>`;
       } else if (n.nic) {
         html += `<div class="t2">Physical network card · ${esc(n.nic.vswitch)}</div><div class="t2">${esc(n.nic.speedText)} · ${esc(fmtByteRate(n.nic.bytesPerSec))}</div>`;
+      } else if (n.gpu) {
+        html += `<div class="t2">Graphics card · ${esc(n.gpu.modeText || '')}</div><div class="t2">${esc(gpuMetric(n.gpu))}</div>`;
       } else if (n.kind === 'host') {
         const e = n.esx || {};
         html += `<div class="t2">ESXi ${esc(e.version || '')} · ${plural(e.vmsOn || 0, 'VM')} running</div>
@@ -498,6 +508,7 @@ export class UI {
     if (n.ds) return this._datastoreHtml(n);
     if (n.pg) return this._portGroupHtml(n, byId);
     if (n.nic) return this._uplinkHtml(n, byId);
+    if (n.gpu) return this._gpuHtml(n, byId);
     return `<div class="d-kind">${esc(kindWord(n.subkind || n.kind))}</div><div class="d-title">${esc(n.name)}</div>${this._diagnosis(n.id)}`;
   }
 
@@ -537,6 +548,8 @@ export class UI {
       }
     }
 
+    if (v.gpu) html += this._vmCardsHtml(v.gpu, byId, off);
+
     html += `<div class="d-sec"><h3>Virtual machine</h3><dl class="kv">
       <dt>Guest OS</dt><dd>${esc(v.os || 'not reported')}</dd>
       ${off ? '' : `<dt>Address</dt><dd class="mono">${(v.ips || []).length ? v.ips.map(esc).join('<br>') : '<span class="dim">not reported</span>'}</dd>`}
@@ -570,6 +583,85 @@ export class UI {
     }
     const cds = (v.cdroms || []).filter((c) => c.iso);
     if (cds.length) html += `<div class="d-sec"><h3>Media attached</h3><ul class="details">${cds.map((c) => `<li>${esc(c.label)}: <span class="mono">${esc(c.iso)}</span>${c.connected ? '' : ' <span class="dim">· not connected now</span>'}</li>`).join('')}</ul></div>`;
+    return html;
+  }
+
+  // ---- what a VM's graphics cards are doing, and the models an Ollama server in it has loaded
+  _cardNow(live) {
+    if (!live) return '';
+    const mem = live.memTotal ? live.memUsed / live.memTotal : null;
+    return `<dl class="kv">
+      ${live.util != null ? `<dt title="Share of the time the card was working, as its driver reports it">Busy</dt><dd>${this._meter(live.util, `${fmtPct(live.util)}${live.utilPeak != null ? ` <span class="dim">· peak ${fmtPct(live.utilPeak)}, average ${fmtPct(live.utilAvg)} over ${esc(fmtDur(live.windowS))}</span>` : ''}`, 2, 2)}</dd>` : ''}
+      ${live.memUsed != null ? `<dt>Video memory</dt><dd>${mem != null ? this._meter(mem, `${esc(fmtGB(live.memUsed))} of ${esc(fmtGB(live.memTotal))}`, 0.9, 0.98) : esc(fmtGB(live.memUsed)) + ' in use'}</dd>` : ''}
+      ${live.tempC != null ? `<dt>Temperature</dt><dd><span class="${live.tempC >= 95 ? 'c' : live.tempC >= 85 ? 'w' : ''}">${Math.round(live.tempC)} °C</span></dd>` : ''}
+      ${live.powerW != null ? `<dt>Power</dt><dd>${Math.round(live.powerW)} W</dd>` : ''}
+      ${live.fan != null ? `<dt>Fan</dt><dd>${fmtPct(live.fan)}</dd>` : ''}
+    </dl>`;
+  }
+
+  _modelsHtml(held) {
+    const o = held?.ollama;
+    if (!o || !o.enabled) return '';
+    if (!o.ok) return o.error && !/nothing is listening/.test(o.error) ? `<div class="d-sub" style="margin-top:8px">Ollama: ${esc(o.error)}.</div>` : '';
+    const models = held.models || [];
+    const until = (s) => (s == null ? 'stays loaded' : s <= 0 ? 'unloading' : `unloads in ${fmtDur(s)}`);
+    return `<div class="d-sub" style="margin-top:10px">Models loaded${o.version ? ` <span class="dim">· Ollama ${esc(o.version)}</span>` : ''}</div>
+      ${models.length ? `<ul class="details">${models.map((m) => `<li><b class="mono">${esc(m.name)}</b>${m.params || m.quant ? ` <span class="dim">· ${esc([m.params, m.quant].filter(Boolean).join(' '))}</span>` : ''}
+        <div class="fs"><span>${esc(fmtGB(m.size))}</span>${this._meter(m.vramShare ?? 0, m.vramShare == null ? '–' : m.vramShare >= 0.98 ? 'all on the card' : `<span class="w">${fmtPct(m.vramShare)} on the card, the rest on the CPU</span>`, 2, 2)}</div>
+        <div class="d-sub">${esc([m.context ? `context ${fmtNum(m.context)}` : '', until(m.expiresS)].filter(Boolean).join(' · '))}</div></li>`).join('')}</ul>`
+        : '<div class="empty">None right now. Ollama loads a model when it is first asked for.</div>'}`;
+  }
+
+  _vmCardsHtml(held, byId, off) {
+    const cards = (held.cards || []).map((id) => byId.get(id)).filter(Boolean);
+    let html = `<div class="d-sec"><h3>Graphics card${cards.length === 1 ? '' : 's'}</h3>`;
+    for (const c of cards) {
+      html += `<div class="d-sub"><a class="in" data-node="${esc(c.id)}">${esc(c.name)}</a> <span class="dim">· ${esc(c.gpu?.modeText || '')}</span></div>`;
+      html += off ? '<div class="d-sub">Kept for this VM while it is off: nothing else can use it.</div>' : this._cardNow(c.gpu?.live) || this._noReading(c.gpu);
+    }
+    if (!cards.length) html += '<div class="d-sub">Holds a graphics card that is not in view.</div>';
+    return html + (off ? '' : this._modelsHtml(held)) + '</div>';
+  }
+
+  // Why a card shows no load, in a sentence.
+  _noReading(g) {
+    const src = g?.source;
+    if (!src) return '<div class="d-sub">How busy it is can only be read from inside the VM. Turn on the Graphics card readings plugin in Settings to see it.</div>';
+    if (src.waiting) return '<div class="d-sub">Waiting for the first reading.</div>';
+    if (!src.address) return '<div class="d-sub">No reading: the VM reports no address to ask.</div>';
+    if (!src.metrics?.enabled) return '<div class="d-sub">The exporter port is set to 0 in Settings, so its load is not read.</div>';
+    return `<div class="d-sub">No reading from <span class="mono">${esc(src.address)}</span>: ${esc(src.metrics?.error || 'no answer')}.</div>`;
+  }
+
+  // ---- a graphics card in the host
+  _gpuHtml(n, byId) {
+    const g = n.gpu || {};
+    const lvl = n.risk?.level || 'ok';
+    const live = g.live, src = g.source;
+    const vms = (g.vms || []).map((v) => byId.get(v.id)).filter(Boolean);
+    const host = byId.get(g.hostId);
+    let html = `<div class="d-kind">Graphics card</div><div class="d-title">${esc(n.name)}</div>
+      <div class="d-sub">${esc([g.vendor, live?.name && live.name !== n.name ? live.name : ''].filter(Boolean).join(' · '))}</div>`;
+    const running = (g.vms || []).some((v) => v.on);
+    html += lvl !== 'ok' ? this._badge(lvl, lvl === 'warning' ? 'Worth a look' : 'Needs attention')
+      : this._badge(running ? 'ok' : 'offline', !g.vms?.length ? 'No VM has it' : running ? (live?.util != null ? `In use · ${fmtPct(live.util)} busy` : 'In use') : 'Its VM is powered off');
+    html += this._diagnosis(n.id);
+    if (running) {
+      html += `<div class="d-sec"><h3>Right now</h3>${this._cardNow(live) || this._noReading(g)}
+        ${live?.spark?.length > 1 ? `${sparkHtml(live.spark)}<div class="d-sub">How busy it has been over the last ${esc(fmtDur(live.spark.length * (live.sparkS || 10)))}.</div>` : ''}</div>`;
+    }
+    const held = vms.map((w) => w.vm?.gpu).find((x) => x?.ollama?.ok);
+    if (held) html += `<div class="d-sec"><h3>What is on it</h3>${this._modelsHtml(held).replace('style="margin-top:10px"', '')}</div>`;
+    html += `<div class="d-sec"><h3>Card</h3><dl class="kv">
+      <dt>Model</dt><dd>${esc(g.model || n.name)}</dd>
+      <dt>Offered as</dt><dd>${esc(g.modeText || '–')}</dd>
+      <dt title="Where the card sits on the host's PCI bus">PCI address</dt><dd class="mono">${esc(g.pciId || '–')}</dd>
+      ${host ? `<dt>In</dt><dd><a class="in" data-node="${esc(host.id)}">${esc(host.name)}</a></dd>` : ''}
+      ${live?.driver ? `<dt>Driver in the VM</dt><dd>${esc(live.driver)}</dd>` : ''}
+      ${src?.metrics?.ok ? `<dt>Read from</dt><dd><span class="mono">${esc(src.address)}:${esc(src.metrics.port)}</span> <span class="dim">· ${esc(src.metrics.exporter || 'exporter')}, ${esc(fmtAgo(src.metrics.ageS))}</span></dd>` : ''}
+    </dl></div>`;
+    html += `<div class="d-sec"><h3>Held by (${(g.vms || []).length})</h3>${vms.length ? this._vmList(vms, (w) => (w.vm?.on ? `${fmtPct(w.vm.cpuPct)} CPU` : 'off'))
+      : (g.vms || []).length ? `<div class="empty">${esc(g.vms.map((v) => v.name).join(', '))}: not in view.</div>` : '<div class="empty">No VM has this card.</div>'}</div>`;
     return html;
   }
 
@@ -675,6 +767,10 @@ export class UI {
     html += `<div class="d-sec"><h3>Physical network cards</h3><ul class="details">${(e.pnics || []).map((p) => `<li><b>${esc(p.device)}</b> ·
       ${p.linkUp ? esc(p.speedMb >= 1000 ? `${p.speedMb / 1000} Gbps` : `${p.speedMb} Mbps`) : '<span class="dim">no link</span>'}
       ${used.has(p.device) ? '' : ' · <span class="dim">not used by any virtual switch</span>'} <span class="dim mono">· ${esc(p.mac)}</span></li>`).join('')}</ul></div>`;
+    if ((e.gpus || []).length) {
+      html += `<div class="d-sec"><h3>Graphics cards</h3><ul class="details">${e.gpus.map((c) => `<li><b>${c.id ? `<a class="in" data-node="${esc(c.id)}">${esc(c.name)}</a>` : esc(c.name)}</b>
+        · ${esc(c.modeText)}${(c.vms || []).length ? ` · ${esc(c.vms.join(', '))}` : ''} <span class="dim">· ${esc(c.vendor)}</span></li>`).join('')}</ul></div>`;
+    }
     const open = e.firewall?.open || [];
     if (open.length) {
       html += `<div class="d-sec"><h3>Open in the host's firewall (${open.length})</h3><table class="mini">${open.slice(0, 24).map((r) => `<tr><td>${esc(r.label)}</td>
@@ -718,16 +814,17 @@ export class UI {
     const s = byId.get(e.source), t = byId.get(e.target);
     const active = (e.evidence || []).includes('observed');
     const lvl = e.risk?.level || 'ok';
-    const kind = { attached: 'Network adapter', stores: 'Disks on a datastore', uplink: 'Uplink' }[e.type] || 'Attachment';
+    const kind = { attached: 'Network adapter', stores: 'Disks on a datastore', uplink: 'Uplink', gpu: 'Graphics card' }[e.type] || 'Attachment';
     const sub = e.type === 'attached' ? (active ? 'Plugged into this port group.' : 'Set up, but not connected right now.')
       : e.type === 'stores' ? (active ? 'This VM\'s disks live on this datastore.' : 'The VM is off; its disks still take the space.')
-        : (active ? 'This network leaves the host through this card.' : 'The card has no link.');
+        : e.type === 'gpu' ? (active ? 'This VM holds this graphics card.' : 'The VM is off; the card is kept for it.')
+          : (active ? 'This network leaves the host through this card.' : 'The card has no link.');
     let html = `<div class="d-kind">${esc(kind)}</div>
       <div class="d-title">${esc(this.nodeName(s) || e.source)} → ${esc(this.nodeName(t) || e.target)}</div><div class="d-sub">${esc(sub)}</div>`;
     if (lvl !== 'ok') html += this._badge(lvl, lvl === 'warning' ? 'Worth a look' : 'Needs attention');
     html += this._diagnosis(e.id);
     html += `<div class="d-sec"><h3>Right now</h3><dl class="kv">
-      <dt>${e.type === 'stores' ? 'Reads and writes' : 'Traffic'}</dt><dd>${esc(edgeRate(e) || (active ? 'quiet' : 'nothing'))}</dd></dl>
+      <dt>${e.type === 'stores' ? 'Reads and writes' : e.type === 'gpu' ? 'Load' : 'Traffic'}</dt><dd>${esc(e.type === 'gpu' ? (e.net?.rateText || (active ? 'not read' : 'nothing')) : edgeRate(e) || (active ? 'quiet' : 'nothing'))}</dd></dl>
       ${(e.details || []).length ? `<ul class="details" style="margin-top:8px">${e.details.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>`;
     const end = (id, n, word) => `<li data-node="${esc(id)}"><div class="p1"><span class="arrow">${word}</span><span class="nm">${esc(this.nodeName(n) || id)}</span>
       <span class="where">${esc(!n ? '' : kindWord(n.subkind || n.kind))}</span></div></li>`;

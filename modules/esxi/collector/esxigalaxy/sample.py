@@ -36,6 +36,8 @@ VMS = [
      ["VM Network"], None, {"tools": ("guestToolsNotInstalled", "guestToolsNotRunning"), "consolidate": True}),
     ("monitor-01", "linux", "Ubuntu Linux (64-bit)", True, 2, 4096, 1500, 14, [(50, "ssd-01", True)], ["VM Network", "Lab trunk"], 31,
      {"nic_down": True}),
+    ("llm-01", "linux", "Ubuntu Linux (64-bit)", True, 4, 16384, 9800, 18, [(120, "ssd-01", True)], ["VM Network"], 64,
+     {"gpu": "0000:3b:00.0"}),
     ("lab-router", "unix", "FreeBSD 13 (64-bit)", True, 1, 1024, 300, 5, [(8, "ssd-01", True)], ["VM Network", "Lab trunk"], 3, {}),
     ("win10-test", "windows", "Microsoft Windows 10 (64-bit)", False, 4, 8192, 0, 0, [(120, "bulk-01", False)], ["Lab trunk"], None, {}),
     ("old-wiki", "linux", "CentOS 7 (64-bit)", False, 2, 4096, 0, 0, [(60, "bulk-01", False)], ["VM Network"], None,
@@ -43,6 +45,10 @@ VMS = [
     ("template-ubuntu", "linux", "Ubuntu Linux (64-bit)", False, 2, 2048, 0, 0, [(20, "ssd-01", True)], ["VM Network"], 6, {"template": True}),
 ]
 DATASTORES = [("ssd-01", "VMFS", 930), ("bulk-01", "VMFS", 1860)]
+# PCI address, name as the host reports it, vendor, how it is offered. The first is handed whole to llm-01;
+# the second is the board's own console graphics, which no VM uses.
+GPUS = [("0000:3b:00.0", "GA106 [GeForce RTX 3060]", "NVIDIA Corporation", "direct"),
+        ("0000:03:00.0", "ASPEED Graphics Family", "ASPEED Technology, Inc.", "basic")]
 BULK_OTHER_GB = 180          # ISO images and old exports also sitting on bulk-01
 
 
@@ -91,6 +97,9 @@ class SampleHost:
                            "thin": thin, "mode": "persistent", "delta": bool(snaps)} for k, (g, d, thin) in enumerate(disks)],
                 "cdroms": [{"label": "CD/DVD drive 1", "connected": bool(t.get("iso")) and on, "startConnected": bool(t.get("iso")),
                             "iso": "[bulk-01] iso/ubuntu-24.04-live-server-amd64.iso" if t.get("iso") else ""}],
+                # A graphics card is handed over as its PCI functions: the card itself and its sound output.
+                "passthrough": ([{"label": f"PCI device {k}", "id": f"{t['gpu'][:-1]}{k}", "vgpu": ""} for k in range(2)]
+                                if t.get("gpu") else []),
                 "datastores": sorted({d for _g, d, _t in disks}), "networks": sorted(set(nets)), "resourcePool": "ha-root-pool",
                 "committed": int(committed), "uncommitted": int(max(0, provisioned - committed)), "provisioned": int(provisioned),
                 "quick": {"cpuMhz": round(usage_mhz), "cpuDemandMhz": round(usage_mhz * 1.1),
@@ -112,7 +121,7 @@ class SampleHost:
             "uncommitted": int(sum(v["uncommitted"] for v in vms if name in v["datastores"])),
             "vms": sum(1 for v in vms if name in v["datastores"])} for i, (name, kind, cap) in enumerate(DATASTORES)]
         on = [v for v in vms if v["powerState"] == "poweredOn"]
-        mem_bytes = 116 * GB
+        mem_bytes = 132 * GB
         mem_used = sum((v["quick"]["hostMemMB"] + v["quick"]["overheadMB"]) * 2**20 for v in on) + 4 * GB
         loose = {"promiscuous": False, "macChanges": False, "forgedTransmits": False}
         host = {
@@ -156,6 +165,9 @@ class SampleHost:
                       {"device": "vmnic2", "mac": "ac:1f:6b:00:00:12", "driver": "igbn", "linkUp": True, "speedMb": 100, "duplex": True},
                       {"device": "vmnic3", "mac": "ac:1f:6b:00:00:13", "driver": "igbn", "linkUp": False, "speedMb": 0, "duplex": False}],
             "vmknics": [{"device": "vmk0", "portgroup": "Management Network", "ip": "192.0.2.10", "mac": "ac:1f:6b:00:00:10"}],
+            "gpus": [{"pciId": pci, "name": name, "vendor": vendor, "type": kind, "memBytes": 0,
+                      "vms": [v["id"] for v in on if any(x["id"] == pci for x in v["passthrough"])],
+                      "passthruEnabled": kind == "direct", "passthruActive": kind == "direct"} for pci, name, vendor, kind in GPUS],
             "perf": {"cpuUsagePct": 6200.0, "netRxKbps": sum(v["perf"].get("netRxKbps", 0) for v in on),
                      "netTxKbps": sum(v["perf"].get("netTxKbps", 0) for v in on), "diskReadKbps": 900.0, "diskWriteKbps": 2600.0,
                      "diskLatencyMs": 31, "swapInKbps": 140.0},

@@ -144,6 +144,10 @@ export class Triage {
       tile(fmtPct(st.usedRatio), 'storage in use', `${esc(fmtGB(st.free))} free of ${esc(fmtGB(st.capacity))}`, cls(st.usedRatio, 0.8, 0.9)),
       tile(fmtNum(e.snapshots?.count ?? 0), `snapshot${e.snapshots?.count === 1 ? '' : 's'}`, e.snapshots?.count ? `holding ${esc(fmtGB(e.snapshots.bytes))} on ${plural(e.snapshots.vms, 'VM')}` : 'none kept'),
       tile(esc(fmtGB(e.offBytes ?? 0)), 'held by VMs that are off', 'disk space, not memory'),
+      ...(e.gpus || []).slice(0, 4).map((g) => tile(g.read && g.util != null ? fmtPct(g.util) : g.on ? '–' : 'idle', `graphics card · ${esc(g.name)}`,
+        g.read ? [g.memUsed != null ? `${esc(fmtGB(g.memUsed))}${g.memTotal ? ` of ${esc(fmtGB(g.memTotal))}` : ''} video memory` : '', g.tempC != null ? `${Math.round(g.tempC)} °C` : '',
+          g.models ? plural(g.models, 'model') + ' loaded' : ''].filter(Boolean).join(' · ')
+          : g.vm ? `held by ${esc(g.vm)}${g.on ? ' · load not read' : ', which is off'}` : 'no VM has it')),
     ];
     const cpu = (e.topCpu || []).slice(0, 5), mem = (e.topMemAllocated || []).slice(0, 5);
     const cMax = Math.max(1, ...cpu.map((t) => t.value || 0)), mMax = Math.max(1, ...mem.map((t) => t.value || 0));
@@ -405,14 +409,14 @@ export class Triage {
 
   _connTable(rows) {
     const th = (...a) => this._th('calls', ...a);
-    const word = { attached: 'network adapter', stores: 'disks', uplink: 'uplink' };
+    const word = { attached: 'network adapter', stores: 'disks', uplink: 'uplink', gpu: 'graphics card' };
     return `<table class="tg-table"><thead><tr>${th('risk', '', 'Sort by how serious the issue is')}${th('from', 'From')}${th('to', 'To')}
       ${th('type', 'What')}${th('bps', 'Rate', 'Data moving over it right now', true)}${th('risk', 'Note')}</tr></thead><tbody>
       ${rows.map((r) => `<tr data-edge="${esc(r.id)}"><td><span class="dot ${esc(r.level || 'ok')}"></span></td>
           <td class="nm">${esc(r.from)}<span class="k">${esc(this._where(r.fromNs))}</span></td>
           <td class="nm">${esc(r.to)}</td>
           <td>${esc(word[r.type] || r.type)}</td>
-          <td class="num ${r.bps ? '' : 'dim'}">${r.bps ? esc(r.type === 'stores' ? fmtByteRate(r.bps / 8, true) : fmtBits(r.bps)) : '–'}</td>
+          <td class="num ${r.bps || r.load != null ? '' : 'dim'}">${r.type === 'gpu' ? (r.load != null ? `${fmtPct(r.load)} busy` : '–') : r.bps ? esc(r.type === 'stores' ? fmtByteRate(r.bps / 8, true) : fmtBits(r.bps)) : '–'}</td>
           <td class="issue ${r.level === 'ok' ? 'ok' : esc(r.level)}">${esc(r.note === 'declared in config, no traffic seen' ? 'not active' : r.note || '')}</td></tr>`).join('')}</tbody></table>`;
   }
 

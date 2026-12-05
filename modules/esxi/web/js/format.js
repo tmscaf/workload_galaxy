@@ -165,7 +165,33 @@ export function nodeMetric(n) {
   if (n.ds) return `${fmtPct(n.ds.usedRatio)} used · ${fmtGB(n.ds.free)} free`;
   if (n.pg) return [n.pg.vlan ? n.pg.vlanText : '', n.pg.bytesPerSec ? fmtByteRate(n.pg.bytesPerSec) : ''].filter(Boolean).join(' · ');
   if (n.nic) return n.nic.speedText || '';
+  if (n.gpu) return gpuMetric(n.gpu);
   return '';
+}
+
+// A graphics card in a few words: its load when something inside the VM reports it, else who holds it.
+export function gpuMetric(g) {
+  const live = g.live, vms = g.vms || [];
+  if (live) {
+    return [live.util != null ? `${fmtPct(live.util)} busy` : '',
+      live.memUsed != null ? (live.memTotal ? `${fmtGB(live.memUsed)} of ${fmtGB(live.memTotal)}` : `${fmtGB(live.memUsed)} in use`) : '',
+      live.tempC != null ? `${Math.round(live.tempC)} °C` : ''].filter(Boolean).join(' · ');
+  }
+  if (!vms.length) return 'no VM has it';
+  const on = vms.filter((v) => v.on);
+  return on.length ? `held by ${on.map((v) => v.name).join(', ')}` : `held by ${vms.map((v) => v.name).join(', ')} (off)`;
+}
+
+// A small chart of the last readings, each 0..1: the shape of a card's load over the last minutes.
+export function sparkHtml(values, { warn = 0.9 } = {}) {
+  const v = (values || []).filter((x) => x != null);
+  if (v.length < 2) return '';
+  const W = 240, H = 34, step = W / (v.length - 1);
+  const y = (x) => (H - 2 - Math.max(0, Math.min(1, x)) * (H - 4)).toFixed(1);
+  const line = v.map((x, i) => `${i ? 'L' : 'M'}${(i * step).toFixed(1)},${y(x)}`).join('');
+  const peak = Math.max(...v);
+  return `<svg class="spark${peak >= warn ? ' hot' : ''}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="load over time">
+    <path class="fill" d="${line}L${W},${H}L0,${H}Z"/><path class="line" d="${line}"/></svg>`;
 }
 
 export function podLevel(p) {
