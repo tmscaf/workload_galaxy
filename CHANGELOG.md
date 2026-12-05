@@ -4,9 +4,9 @@ The suite as a whole. Each part keeps its own, with the detail:
 [Kubernetes](modules/kubernetes/CHANGELOG.md) · [Network](modules/network/CHANGELOG.md) ·
 [ESXi](modules/esxi/CHANGELOG.md).
 
-## Unreleased
+## 0.2.0
 
-Suite bar 0.4.0, Network module 0.6.0, ESXi module 0.3.0.
+Kubernetes module 0.12.0, Network module 0.6.0, ESXi module 0.3.0, suite bar 0.4.0.
 
 - **A world map for the Network module.** A second plugin places the network's traffic on a map
   of the world: what the firewall turned away, port forwards, where devices are talking to, and
@@ -17,6 +17,9 @@ Suite bar 0.4.0, Network module 0.6.0, ESXi module 0.3.0.
   ranges like any other block, and its sync script has a switch to refuse them. The script on
   the router has to be updated for this. See
   [Blocking a whole country](modules/network/README.md#blocking-a-whole-country).
+- **Defences on the Network map.** DNS blocking, the firewall and your block list are drawn as
+  points, on a plane of their own in Strata, with a dashed line for whatever was stopped at each.
+  See the [Network module's README](modules/network/README.md#defences-on-the-map).
 - **Graphics cards in the ESXi module.** A card a VM holds is drawn beside the host, and an
   optional plugin, the module's first, reads how busy it is from inside the VM, along with the
   models an Ollama server there has loaded. See the
@@ -34,13 +37,10 @@ Suite bar 0.4.0, Network module 0.6.0, ESXi module 0.3.0.
   [docs/architecture.md](docs/architecture.md) and [docs/roadmap.md](docs/roadmap.md), and
   secrets to [docs/deploying.md](docs/deploying.md#secrets). The Network and ESXi modules gained
   a Docker command for their sample data.
-
 - **Plugins.** A module can carry optional add-ons, each with its own switch and settings in
   Settings. The shared core has the frame; the Network module has the first one, an **ad
   blocker** that publishes one list of ad and tracker names for the router's DNS blocking to
   pull. See the [Network module's README](modules/network/README.md#plugins).
-- **Defences on the Network map.** DNS blocking, the firewall and your block list are drawn as
-  points, on a plane of their own in Strata, with a dashed line for whatever was stopped at each.
 - **Modules can be turned on and off from Settings.** Each module has a switch. A module that is
   off leaves the drop-down and is no longer checked; it stays in Settings, where it can be set
   up and turned back on. `GALAXY_MODULES_OFF` sets which modules start off.
