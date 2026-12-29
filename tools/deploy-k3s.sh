@@ -5,7 +5,7 @@
 # Build one part of the suite and put it on a k3s cluster that has no image registry: the image is
 # built here, shipped to the node as a tarball, imported, and the part's manifests are applied.
 #
-#   tools/deploy-k3s.sh <kubernetes|network|esxi|shell> [image-tag]
+#   tools/deploy-k3s.sh <kubernetes|network|esxi|database|shell> [image-tag]
 #
 # Nothing about a particular cluster is in this repository. It comes from two private places:
 #
@@ -30,6 +30,7 @@ case "${PART}" in
   kubernetes) DIR=modules/kubernetes; NS=workload-galaxy;       IMAGE_NAME=workload-galaxy;       PROJECT="Workload Galaxy";       ARG=GALAXY;     WORKLOADS="deploy/workload-galaxy ds/galaxy-agent" ;;
   network)    DIR=modules/network;    NS=network-galaxy;        IMAGE_NAME=network-galaxy;        PROJECT="Network Galaxy";        ARG=NETGALAXY;  WORKLOADS="deploy/network-galaxy" ;;
   esxi)       DIR=modules/esxi;       NS=esxi-galaxy;           IMAGE_NAME=esxi-galaxy;           PROJECT="ESXi Galaxy";           ARG=ESXIGALAXY; WORKLOADS="deploy/esxi-galaxy" ;;
+  database)   DIR=modules/database;   NS=database-galaxy;       IMAGE_NAME=database-galaxy;       PROJECT="Database Galaxy";       ARG=DBGALAXY;   WORKLOADS="deploy/database-galaxy" ;;
   shell)      DIR=shell;              NS=workload-galaxy-shell; IMAGE_NAME=workload-galaxy-shell; PROJECT="Workload Galaxy Shell"; ARG=GALAXY;     WORKLOADS="deploy/workload-galaxy-shell" ;;
   *) sed -n '5,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

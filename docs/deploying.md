@@ -1,6 +1,6 @@
 # Deploying to a cluster
 
-Each part of the suite (the three modules and the suite bar) ships as one container image and a
+Each part of the suite (the four modules and the suite bar) ships as one container image and a
 kustomize base in its own `deploy/k8s`. The base says what the part needs to run. What is yours,
 which namespace, how it is reached, what it starts out knowing, goes in an overlay you keep
 outside this repository.
@@ -83,6 +83,7 @@ The namespaces and image names the deploy tool expects:
 | `kubernetes` | `workload-galaxy` | `workload-galaxy` |
 | `network` | `network-galaxy` | `network-galaxy` |
 | `esxi` | `esxi-galaxy` | `esxi-galaxy` |
+| `database` | `database-galaxy` | `database-galaxy` |
 | `shell` | `workload-galaxy-shell` | `workload-galaxy-shell` |
 
 The suite bar's overlay also has to say where the modules are, as a browser reaches them:
@@ -91,10 +92,11 @@ The suite bar's overlay also has to say where the modules are, as a browser reac
 configMapGenerator:
   - name: workload-galaxy-shell-config
     literals:
-      - GALAXY_MODULES=kubernetes=http://node.example:8090,network=http://node.example:8091,esxi=http://node.example:8092
+      - GALAXY_MODULES=kubernetes=http://node.example:8090,network=http://node.example:8091,esxi=http://node.example:8092,database=http://node.example:8093
 ```
 
-A module needs nothing else to start. Give it what it should read from the suite's Settings page,
+The Database preview uses simulated data and needs no database credentials.
+Configure the live collectors from the suite's Settings page,
 which keeps it in the module's own data volume. If you would sooner set something at deploy time,
 any setting in a module's README can go in its ConfigMap in the overlay (`esxi-galaxy-config`,
 `network-galaxy-config`, `workload-galaxy-config`).
@@ -112,7 +114,7 @@ pod: a PersistentVolumeClaim, mounted at `/data`, with `GALAXY_DATA_DIR=/data`.
 tarball, imports it, and applies your overlay:
 
 ```bash
-tools/deploy-k3s.sh shell          # or kubernetes | network | esxi
+tools/deploy-k3s.sh shell          # or kubernetes | network | esxi | database
 ```
 
 It reads which cluster to use from `~/.config/workload-galaxy/deploy.env`:

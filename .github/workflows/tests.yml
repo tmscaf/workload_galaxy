@@ -24,6 +24,7 @@ jobs:
           - {name: kubernetes, requirements: modules/kubernetes/collector/requirements.txt, tests: modules/kubernetes/tests}
           - {name: network, requirements: modules/network/collector/requirements.txt, tests: modules/network/tests}
           - {name: esxi, requirements: modules/esxi/collector/requirements.txt, tests: modules/esxi/tests}
+          - {name: database, requirements: modules/database/collector/requirements.txt, tests: modules/database/tests}
           - {name: shell, requirements: shell/app/requirements.txt, tests: shell/tests}
     steps:
       - uses: actions/checkout@v4

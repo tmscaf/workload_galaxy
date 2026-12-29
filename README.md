@@ -3,9 +3,9 @@
 [![Tests](https://github.com/tmscaf/workload_galaxy/actions/workflows/tests.yml/badge.svg)](https://github.com/tmscaf/workload_galaxy/actions/workflows/tests.yml)
 [![Licence: AGPL v3](https://img.shields.io/badge/licence-AGPL--3.0-blue.svg)](LICENSE)
 
-A suite of live, explorable maps of the systems you run. Each module watches one kind of
-system, draws it as an animated 3D galaxy, and tells you in plain words what is wrong,
-why, and what to do about it.
+Explore Kubernetes, network traffic and ESXi hosts in live 3D maps. The Database preview
+lets you investigate a simulated MySQL workload. Each module shows what went wrong,
+what to check first and how to tell when the problem has cleared.
 
 ![The Galaxy view of a Kubernetes cluster on a bad release day](docs/screenshots/kubernetes-galaxy.png)
 
@@ -14,6 +14,7 @@ why, and what to do about it.
 | [Kubernetes](#kubernetes) | Kubernetes and OpenShift projects: workloads, pods, hosts, who calls whom, and where latency starts | 0.12.0 | [Kubernetes module](modules/kubernetes/README.md) |
 | [Network](#network) | A home or small-office network behind a pfSense router: every device, what it talks to, what the firewall turns away, Wi-Fi and VPN | 0.6.0 | [Network module](modules/network/README.md) |
 | [ESXi](#esxi) | A VMware ESXi host: virtual machines, the networks and datastores they hang off, capacity and right-sizing | 0.3.0 | [ESXi module](modules/esxi/README.md) |
+| [Database](#database) | Simulated MySQL databases, table relationships, query activity and findings | 0.4.0 | [Database module](modules/database/README.md) |
 
 Each module is a separate service: run one on its own, or put several behind
 [one bar](#one-bar-for-all-of-them). Everything runs on your own machines. Every screenshot here
@@ -74,12 +75,31 @@ which VMs could give memory back, which snapshots hold the most space.
 **[ESXi module](modules/esxi/README.md)**: more screenshots, what it checks, the read-only
 account it needs, graphics cards, and its limits.
 
+## Database
+
+Why are players waiting to cancel bids? In **Schema**, follow a blocked bid to the
+auction settlement transaction holding the lock. Open the table to see the first
+check to run, a read-only MySQL example and the queue and latency targets for recovery.
+
+Database Galaxy uses simulated MySQL 8 data. Explore 18 tables across three game
+databases, or switch to **Titan** to see 100 tables and 98 relationships in one schema.
+You can replay five scenarios without a database server or credentials.
+
+![Database Galaxy tracing a blocked bid to the auction settlement worker](docs/screenshots/database-troubleshooting.png)
+
+<p>
+  <a href="docs/screenshots/database-strata.png"><img src="docs/screenshots/database-strata.png" width="49%" alt="Strata connects query patterns, databases, tables, indexes and the MySQL server"></a>
+  <a href="docs/screenshots/database-titan.png"><img src="docs/screenshots/database-titan.png" width="49%" alt="Titan highlights two tables with lock waits among 100 tables"></a>
+</p>
+
+**[Database module](modules/database/README.md)** · [Run the sample](modules/database/README.md#run-the-sample) · [Trace a lock](modules/database/README.md#troubleshooting-a-table) · [Explore Titan](modules/database/README.md#titan)
+
 ## One bar for all of them
 
 The [shell](shell/README.md) puts the modules behind one address. Its drop-down switches module
 and shows how many things need attention in each, so trouble in one is visible while you are
-looking at another. **Settings** is where each module is told what to read, behind one admin
-sign-in, with no redeploy.
+looking at another. **Settings** configures the live collectors behind one admin sign-in.
+The Database preview starts with its own sample data.
 
 ![The suite bar with the module selector open](docs/screenshots/suite-bar.png)
 
@@ -102,13 +122,14 @@ virtual environment:
 | Kubernetes | A simulated OpenShift cluster with six deployments failing six ways, and 24 single fault scenarios | [Showcase on your machine](modules/kubernetes/README.md#showcase-on-your-machine-docker-no-cluster) |
 | Network | A network of 16 devices with one of each kind of finding | [Run it without a router](modules/network/README.md#run-it-without-a-router) |
 | ESXi | A host with 16 VMs and one of each kind of finding | [Run it without a host](modules/esxi/README.md#run-it-without-a-host) |
+| Database | Three game databases plus an optional 100-table sample | [Run the sample](modules/database/README.md#run-the-sample) |
 | The suite bar | Whichever of the modules above you have running | [Run it](shell/README.md#run-it) |
 
 ## Documentation
 
 | Page | What is in it |
 |---|---|
-| [Kubernetes module](modules/kubernetes/README.md) · [Network module](modules/network/README.md) · [ESXi module](modules/esxi/README.md) | What each module shows and checks, where its data comes from, setup, configuration and limits |
+| [Kubernetes module](modules/kubernetes/README.md) · [Network module](modules/network/README.md) · [ESXi module](modules/esxi/README.md) · [Database module](modules/database/README.md) | What each module shows and checks, where its data comes from, setup, configuration and limits |
 | [The shell](shell/README.md) | The suite bar, Settings, full screen, and use on a phone or tablet |
 | [Deploying](docs/deploying.md) | Running the suite on a cluster: overlays, secrets, and k3s without a registry |
 | [How it fits together](docs/architecture.md) | What the modules share, plugins, and what is where in the repository |

@@ -1,7 +1,7 @@
 {
   "name": "Workload Galaxy",
   "short_name": "Galaxy",
-  "description": "A suite of live, visual monitors: Kubernetes, a home network, an ESXi host.",
+  "description": "A suite of live, visual monitors: Kubernetes, a home network, an ESXi host and simulated databases.",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",

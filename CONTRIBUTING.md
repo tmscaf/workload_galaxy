@@ -18,9 +18,10 @@ Each part keeps its own virtual environment and its own tests:
 | Kubernetes module | `python -m pytest -q modules/kubernetes/tests` |
 | Network module | `python -m pytest -q modules/network/tests` |
 | ESXi module | `python -m pytest -q modules/esxi/tests` |
+| Database module | `python -m pytest -q modules/database/tests` |
 | Suite bar and Settings | `python -m pytest -q shell/tests` |
 
-Install a part's `requirements.txt` plus `pytest` and `httpx` first. The same five suites run on
+Install a part's `requirements.txt` plus `pytest` and `httpx` first. The same six suites run on
 every push and pull request.
 
 ## Where things go
