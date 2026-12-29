@@ -35,7 +35,8 @@ FIELDS = [
 # What a module is called in the selector when it does not say itself.
 KNOWN = {"kubernetes": ("Kubernetes", "Workloads, pods, hosts and who calls whom"),
          "network": ("Network", "Devices, what they talk to, Wi-Fi and VPN"),
-         "esxi": ("ESXi", "Virtual machines, datastores, networks and capacity")}
+         "esxi": ("ESXi", "Virtual machines, datastores, networks and capacity"),
+         "database": ("Database", "Tables, relationships, query activity and performance")}
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
 
 

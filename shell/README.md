@@ -82,7 +82,7 @@ made-up data), then:
 cd shell
 python3 -m venv .venv && .venv/bin/pip install -r app/requirements.txt
 cd app
-PYTHONPATH=../../core/py GALAXY_MODULES="kubernetes=http://127.0.0.1:8099,network=http://127.0.0.1:8098,esxi=http://127.0.0.1:8097" \
+PYTHONPATH=../../core/py GALAXY_MODULES="kubernetes=http://127.0.0.1:8099,network=http://127.0.0.1:8098,esxi=http://127.0.0.1:8097,database=http://127.0.0.1:8096" \
   ../.venv/bin/uvicorn galaxyshell.main:app --port 8089
 # open http://127.0.0.1:8089/
 ```
@@ -115,7 +115,7 @@ token come from the cluster's private secrets file (see [Secrets](../docs/deploy
 | `GALAXY_WEB_ROOT` | | Folder the page is served from (set by the image) |
 | `GALAXY_LOG_LEVEL` | INFO | Log level |
 
-The ids `kubernetes`, `network` and `esxi` get their names and one-line descriptions
+The ids `kubernetes`, `network`, `esxi` and `database` get their names and one-line descriptions
 automatically. Any other id is listed under its own name.
 
 ## On a phone or tablet

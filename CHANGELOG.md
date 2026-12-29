@@ -2,7 +2,12 @@
 
 The suite as a whole. Each part keeps its own, with the detail:
 [Kubernetes](modules/kubernetes/CHANGELOG.md) · [Network](modules/network/CHANGELOG.md) ·
-[ESXi](modules/esxi/CHANGELOG.md).
+[ESXi](modules/esxi/CHANGELOG.md) · [Database](modules/database/CHANGELOG.md).
+
+## Unreleased
+
+- [Database Galaxy 0.4.0](modules/database/README.md) previews three simulated game
+  databases and a separate 100-table sample in five views, with replay, lock tracing and table troubleshooting. Suite bar 0.4.1 recognizes the new module.
 
 ## 0.2.0
 
