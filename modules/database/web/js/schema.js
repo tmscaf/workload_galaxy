@@ -205,13 +205,8 @@ export function schema(data, playback) {
      <button data-layout="cards" aria-pressed="${!compact}" class="${compact ? '' : 'active'}">Full cards</button>
    </div>`
     : '';
-  const sampleUrl = new URLSearchParams(location.search);
-  for (const key of ['db', 'id', 'mode', 'incident', 'titan', 'layout']) sampleUrl.delete(key);
-  sampleUrl.set('view', 'schema');
-  if (!large) {
-    sampleUrl.set('titan', '1');
-    sampleUrl.set('incident', 'auction');
-  }
+  const embed = document.body.classList.contains('embed') ? '&amp;embed=1' : '';
+  const sampleUrl = 'view=schema' + embed + (large ? '' : '&amp;titan=1&amp;incident=auction');
   const switcher = `<a class="dataset" href="?${sampleUrl}">${large ? '← Small samples' : 'Titan · 100 tables →'}</a>`;
   const dbButtons = groups.map(
     (g) => `<button data-db="${g.name}" class="${target === g.name ? 'active' : ''}">${g.name}</button>`,

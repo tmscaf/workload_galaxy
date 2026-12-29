@@ -11,7 +11,7 @@ const params = new URLSearchParams(location.search);
 const titan = params.get('titan') === '1';
 const views = ['galaxy', 'strata', 'schema', 'activity', 'triage'];
 const state = {
-  view: views.includes(params.get('view')) ? params.get('view') : 'galaxy',
+  view: views.find((v) => v === params.get('view')) || 'galaxy',
   db: params.get('db') || '',
   selected: params.get('id'),
   sort: 'reads',
@@ -92,14 +92,15 @@ function sync() {
 function render(refresh = false) {
   if (!graph) return;
   const groups = graph.namespaces.map((g, i) => ({ name: g.name, color: dbColors[i] }));
-  if (!groups.some((g) => g.name === state.db)) state.db = '';
+  // Resolve deep links and shell selections to names from the current snapshot.
+  state.db = groups.find((g) => g.name === state.db)?.name || '';
   const inScope = (n) => !state.db || n.namespace === state.db;
   const all = graph.nodes
     .filter((n) => n.table)
     .sort((a, b) => a.namespace.localeCompare(b.namespace) || a.table.position - b.table.position);
   const tables = all.filter(inScope);
   const current = tables.find((n) => n.id === state.selected);
-  if (!current) state.selected = null;
+  state.selected = current?.id || null;
   const data = {
     ...state,
     groups,
@@ -146,7 +147,7 @@ function render(refresh = false) {
     if (state.view === 'schema') {
       page.innerHTML = schema(data, playback);
       connectors(page, graph, playback);
-    } else page.innerHTML = { triage, activity }[state.view](data);
+    } else page.innerHTML = state.view === 'triage' ? triage(data) : activity(data);
     const scroller = page.querySelector('.scroll');
     if (scroller) scroller.scrollTo(scroll, scrollTop);
     page.scrollTop = top;
